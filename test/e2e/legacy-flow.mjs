@@ -31,7 +31,9 @@ const owner = await newPage('owner');
 const moderator = await newPage('moderator');
 const visitor = await newPage('visitor');
 
-const shot = (page, name) => page.screenshot({ path: `test-results/${name}.png`, fullPage: true });
+// Screenshots fast-forward the entrance animations on public pages to their end.
+const shot = (page, name) =>
+  page.screenshot({ path: `test-results/${name}.png`, fullPage: true, animations: 'disabled' });
 // Clears the page's message first, so an earlier identical message is not
 // mistaken for the result of this action.
 async function act(page, target, expected) {

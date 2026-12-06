@@ -10,7 +10,13 @@ import { chromium } from 'playwright';
 
 import { buildPages } from '../../scripts/build-pages.js';
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+};
 const PREFIX = '/legacy/';
 
 const work = await mkdtemp(path.join(tmpdir(), 'legacy-pages-e2e-'));
@@ -52,15 +58,43 @@ async function assertHidden(locator, expected) {
   for (const element of await locator.all()) assert.equal(await element.isVisible(), false);
 }
 
+// Screenshots fast-forward the entrance animations to their end.
+const shot = (name) => page.screenshot({ path: `test-results/${name}.png`, fullPage: true, animations: 'disabled' });
+
+// The entrance animation of each element, with its delay in milliseconds.
+function motion(locator) {
+  return locator.evaluateAll((elements) =>
+    elements.map((element) => {
+      const style = getComputedStyle(element);
+      return { name: style.animationName, delay: Math.round(parseFloat(style.animationDelay) * 1000) };
+    }),
+  );
+}
+
+const EXAMPLES = [
+  'Ada Okonkwo (fictional example)',
+  'River Okonkwo (fictional example)',
+  'Tobi Okonkwo (fictional example)',
+];
+const cards = page.locator('[data-profile-list] .card');
+const profileParts = page.locator('[data-profile-view] > *');
+
 try {
   await page.goto(`${baseUrl}index.html`);
   await assertHidden(page.locator('a[href="login.html"], a[href="signup.html"]'), 2);
-  await page.screenshot({ path: 'test-results/pages-home.png', fullPage: true });
+  await shot('pages-home');
 
   await page.getByRole('link', { name: 'Read the profiles' }).click();
   await page.getByRole('link', { name: 'River Okonkwo (fictional example)' }).waitFor();
-  assert.match(await page.locator('[data-profile-list]').textContent(), /Page 1 of 1 · 1 profile/);
-  await page.screenshot({ path: 'test-results/pages-profiles.png', fullPage: true });
+  assert.match(await page.locator('[data-profile-list]').textContent(), /Page 1 of 1 · 3 profiles/);
+  assert.deepEqual(await cards.locator('h2').allTextContents(), EXAMPLES);
+  // Each card rises into place a little after the one before it.
+  assert.deepEqual(await motion(cards), [
+    { name: 'legacy-rise', delay: 0 },
+    { name: 'legacy-rise', delay: 70 },
+    { name: 'legacy-rise', delay: 140 },
+  ]);
+  await shot('pages-profiles');
 
   // Memories are searched as well as the name, introduction and story.
   await page.getByLabel('Search approved profiles').fill('outlasted three laptops');
@@ -80,7 +114,39 @@ try {
   await page.getByRole('link', { name: 'River Okonkwo (fictional example)' }).click();
   await page.getByRole('heading', { level: 1, name: 'River Okonkwo (fictional example)' }).waitFor();
   assert.match(await page.title(), /River Okonkwo/);
-  await page.screenshot({ path: 'test-results/pages-profile.png', fullPage: true });
+  // River's example fills in every section, with a drawing that says it is not a photograph.
+  assert.deepEqual(await page.locator('[data-profile-view] h2').allTextContents(), [
+    'My story',
+    'My autobiography',
+    'What I believe',
+    'Things I made',
+    'Where to find me',
+    'Memories',
+    'Family',
+    'What I hope you carry forward',
+  ]);
+  const drawing = page.getByRole('img', { name: /^Drawing for a fictional example, not a photograph/ });
+  assert.equal(await drawing.evaluate((img) => img.decode().then(() => img.naturalWidth)), 720);
+  // The parts of the profile rise in one after another, and the delay stops growing after the ninth.
+  assert.deepEqual(
+    await motion(profileParts),
+    [0, 70, 140, 210, 280, 350, 420, 490, 560, 560, 560].map((delay) => ({ name: 'legacy-rise', delay })),
+  );
+  await shot('pages-profile');
+
+  // The example family's pages link to each other.
+  await page.getByRole('link', { name: 'Ada Okonkwo (fictional)', exact: true }).click();
+  await page.getByRole('heading', { level: 1, name: 'Ada Okonkwo (fictional example)' }).waitFor();
+  await page.getByRole('link', { name: 'River Okonkwo (fictional)', exact: true }).waitFor();
+
+  // A directory card opens its profile from anywhere on it, not only from the name.
+  await page.goto(`${baseUrl}profiles.html`);
+  await cards.filter({ hasText: 'Tobi Okonkwo' }).click({ position: { x: 10, y: 10 } });
+  await page.getByRole('heading', { level: 1, name: 'Tobi Okonkwo (fictional example)' }).waitFor();
+  // Tobi's shorter example leaves out the sections it does not need.
+  assert.equal(await page.getByRole('heading', { name: 'Things I made' }).count(), 0);
+  assert.equal(await page.getByRole('img').count(), 0);
+  await shot('pages-profile-short');
 
   await page.goto(`${baseUrl}profile.html?slug=not-a-profile`);
   await page.getByText('This profile could not be found.').waitFor();
@@ -89,7 +155,17 @@ try {
   await page.getByText('This is a read-only copy of the archive').waitFor();
   await assertHidden(page.locator('a[href="signup.html"]'), 2);
   await page.getByText('Private removal contact is not configured.').waitFor();
-  await page.screenshot({ path: 'test-results/pages-contribute.png', fullPage: true });
+  await shot('pages-contribute');
+
+  // Visitors whose device asks for reduced motion get no entrance animation and no lift.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`${baseUrl}profiles.html`);
+  await cards.first().hover();
+  assert.deepEqual(await motion(cards), Array(3).fill({ name: 'none', delay: 0 }));
+  assert.equal(await cards.first().evaluate((card) => getComputedStyle(card).transform), 'none');
+  await page.goto(`${baseUrl}profile.html?slug=example-river-okonkwo`);
+  await page.getByRole('heading', { level: 1, name: 'River Okonkwo (fictional example)' }).waitFor();
+  assert.deepEqual(await motion(profileParts), Array(11).fill({ name: 'none', delay: 0 }));
 
   assert.deepEqual(
     failedRequests.filter((request) => !request.includes('not-a-profile')),

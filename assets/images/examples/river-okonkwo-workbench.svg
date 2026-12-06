@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="300" viewBox="0 0 720 300">
+  <title>River's repair bench (a drawing for a fictional example)</title>
+  <rect width="720" height="300" fill="#efe7da"/>
+
+  <!-- A rainy window -->
+  <rect x="500" y="22" width="180" height="130" rx="6" fill="#cfe0e3"/>
+  <g stroke="#a3bfc6" stroke-width="3" stroke-linecap="round">
+    <path d="M522 38l-5 13M560 44l-5 13M538 70l-5 13M616 36l-5 13M652 52l-5 13M604 78l-5 13M526 110l-5 13M566 120l-5 13M628 112l-5 13M664 124l-5 13"/>
+  </g>
+  <rect x="500" y="22" width="180" height="130" rx="6" fill="none" stroke="#1d5b4c" stroke-width="8"/>
+  <path d="M590 22v130M500 87h180" stroke="#1d5b4c" stroke-width="6"/>
+  <rect x="490" y="152" width="200" height="10" rx="3" fill="#1d5b4c"/>
+
+  <!-- A shelf of books and a radio waiting for repair -->
+  <rect x="52" y="56" width="20" height="54" fill="#c8553d"/>
+  <rect x="74" y="64" width="16" height="46" fill="#2e6f95"/>
+  <rect x="92" y="52" width="24" height="58" fill="#e0a030"/>
+  <rect x="118" y="68" width="14" height="42" fill="#1d5b4c"/>
+  <rect x="134" y="62" width="18" height="48" fill="#7a4e8c" transform="rotate(14 152 110)"/>
+  <rect x="196" y="74" width="84" height="36" rx="6" fill="#6b8f71"/>
+  <circle cx="218" cy="92" r="11" fill="#4d6b53"/>
+  <path d="M211 88h14M209 92h18M211 96h14" stroke="#6b8f71" stroke-width="2"/>
+  <circle cx="262" cy="92" r="7" fill="#f3e3b5"/>
+  <path d="M270 74l22-34" stroke="#4a544e" stroke-width="3" stroke-linecap="round"/>
+  <path d="M200 80l-8 22" stroke="#4a544e" stroke-width="1.5"/>
+  <rect x="180" y="100" width="22" height="14" rx="2" fill="#f6f1e6" stroke="#4a544e" stroke-width="1.5" transform="rotate(-12 191 107)"/>
+  <rect x="40" y="110" width="260" height="10" rx="3" fill="#8a5a3b"/>
+
+  <!-- Lamplight -->
+  <path d="M360 0v44" stroke="#4a544e" stroke-width="3"/>
+  <path d="M336 72h48l86 156H250z" fill="#fff4cf" opacity="0.6"/>
+  <path d="M332 70h56l-14-26h-28z" fill="#1d5b4c"/>
+  <ellipse cx="360" cy="72" rx="13" ry="5" fill="#ffd98a"/>
+
+  <!-- The bench -->
+  <rect y="228" width="720" height="14" fill="#b07a4f"/>
+  <rect y="242" width="720" height="58" fill="#8a5a3b"/>
+  <g fill="none" stroke="#6e4630" stroke-width="3">
+    <rect x="70" y="258" width="140" height="30" rx="4"/>
+    <rect x="510" y="258" width="140" height="30" rx="4"/>
+  </g>
+  <rect x="128" y="270" width="24" height="6" rx="3" fill="#6e4630"/>
+  <rect x="568" y="270" width="24" height="6" rx="3" fill="#6e4630"/>
+
+  <!-- Borrowed library books -->
+  <rect x="44" y="206" width="140" height="22" rx="3" fill="#2e6f95"/>
+  <rect x="54" y="186" width="122" height="20" rx="3" fill="#c8553d"/>
+  <rect x="40" y="168" width="132" height="18" rx="3" fill="#e0a030"/>
+  <g fill="#f6f1e6">
+    <rect x="56" y="210" width="14" height="14" rx="2"/>
+    <rect x="66" y="190" width="12" height="12" rx="2"/>
+    <rect x="50" y="171" width="12" height="12" rx="2"/>
+  </g>
+
+  <!-- A mug of tea -->
+  <path d="M210 188q-6-8 0-16t0-16M222 188q-6-8 0-16t0-16" fill="none" stroke="#c9c2b6" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M234 202q12 0 12 10t-12 10" fill="none" stroke="#4a544e" stroke-width="3"/>
+  <rect x="202" y="194" width="32" height="34" rx="4" fill="#f6f1e6" stroke="#4a544e" stroke-width="2"/>
+
+  <!-- The old laptop running the library catalogue -->
+  <rect x="278" y="132" width="144" height="86" rx="6" fill="#2b3134"/>
+  <rect x="286" y="140" width="128" height="70" rx="2" fill="#dff1e9"/>
+  <rect x="286" y="140" width="128" height="12" rx="2" fill="#1d5b4c"/>
+  <g fill="#1d5b4c" opacity="0.75">
+    <rect x="294" y="158" width="6" height="6"/>
+    <rect x="294" y="168" width="6" height="6"/>
+    <rect x="294" y="178" width="6" height="6"/>
+    <rect x="294" y="188" width="6" height="6"/>
+    <rect x="294" y="198" width="6" height="6"/>
+  </g>
+  <g fill="#4a544e" opacity="0.55">
+    <rect x="304" y="159" width="84" height="4" rx="2"/>
+    <rect x="304" y="169" width="62" height="4" rx="2"/>
+    <rect x="304" y="179" width="96" height="4" rx="2"/>
+    <rect x="304" y="189" width="54" height="4" rx="2"/>
+    <rect x="304" y="199" width="74" height="4" rx="2"/>
+  </g>
+  <rect x="404" y="126" width="26" height="10" fill="#e8d9a8" transform="rotate(30 417 131)"/>
+  <path d="M262 228h176l-10-10H272z" fill="#8b9397"/>
+
+  <!-- The notebook of questions -->
+  <path d="M452 228h96l-10-16h-76z" fill="#f6f1e6" stroke="#4a544e" stroke-width="1.5"/>
+  <path d="M500 212v16" stroke="#4a544e" stroke-width="1.5"/>
+  <path d="M472 216q0-3 4-3t4 3q0 3-4 4v2" fill="none" stroke="#c8553d" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- The soldering iron with tape on the handle -->
+  <ellipse cx="592" cy="226" rx="36" ry="6" fill="#4a544e"/>
+  <path d="M585 224v-17" stroke="#6b7478" stroke-width="6"/>
+  <g transform="translate(556 216) rotate(-18) scale(0.9)">
+    <path d="M0 0l14-4v8z" fill="#c06030"/>
+    <rect x="14" y="-3" width="54" height="6" fill="#9aa3a7"/>
+    <g fill="none" stroke="#6b7478" stroke-width="2.5">
+      <ellipse cx="22" cy="0" rx="3" ry="10"/>
+      <ellipse cx="30" cy="0" rx="3" ry="10"/>
+      <ellipse cx="38" cy="0" rx="3" ry="10"/>
+      <ellipse cx="46" cy="0" rx="3" ry="10"/>
+    </g>
+    <rect x="68" y="-6" width="10" height="12" fill="#6b7478"/>
+    <rect x="78" y="-9" width="72" height="18" rx="8" fill="#2e6f95"/>
+    <g fill="#e8d9a8">
+      <rect x="92" y="-10" width="10" height="20"/>
+      <rect x="110" y="-10" width="10" height="20"/>
+      <rect x="128" y="-10" width="10" height="20"/>
+    </g>
+  </g>
+  <path d="M682 176q22 6 20 26t-10 26" fill="none" stroke="#2b3134" stroke-width="3"/>
+  <path d="M552 206q-6-8 0-14t0-14" fill="none" stroke="#c9c2b6" stroke-width="2" stroke-linecap="round"/>
+</svg>

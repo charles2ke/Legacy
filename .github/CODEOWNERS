@@ -6,7 +6,9 @@
 # This only takes effect once a maintainer enables branch protection with
 # "Require review from Code Owners". See docs/VISIBILITY.md.
 
+/profiles/example-ada-okonkwo.json @charles2ke
 /profiles/example-river-okonkwo.json @charles2ke
+/profiles/example-tobi-okonkwo.json @charles2ke
 
 # Who may change who owns what: this file, the workflows that check it and the
 # scripts that manage them are owned by the maintainers, so the rules above cannot

@@ -1,0 +1,33 @@
+{
+  "slug": "example-tobi-okonkwo",
+  "name": "Tobi Okonkwo (fictional example)",
+  "introduction": "A fictional demonstration profile. Tobi is not a real person; this shorter entry shows that a profile can leave out the sections it does not need.",
+  "story": "Tobi chose the bakery next door to the family repair shop, and spent years lighting the ovens before the first bus went past.\n\nEvery Thursday, Tobi carried the day's last loaves across town to River's reading nights at the library. The bread was the reason some people came, and the reason others stayed.",
+  "carryForward": "Bring something to share, even if it is only bread. People stay longer when there is something on the table.",
+  "visibility": "public",
+  "admins": [
+    "charles2ke"
+  ],
+  "values": [
+    "Early starts, shared loaves",
+    "Show up every week"
+  ],
+  "memories": [
+    "Flour on the shop counter whenever Tobi came round to borrow a screwdriver."
+  ],
+  "family": [
+    {
+      "relation": "parent",
+      "name": "Ada Okonkwo (fictional)",
+      "slug": "example-ada-okonkwo",
+      "note": "Taught Tobi to solder, which came in handy for the bakery's ovens."
+    },
+    {
+      "relation": "sibling",
+      "name": "River Okonkwo (fictional)",
+      "slug": "example-river-okonkwo",
+      "note": "Ran the reading nights that Tobi fed."
+    }
+  ],
+  "fictional": true
+}
