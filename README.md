@@ -35,7 +35,10 @@ material.
   autobiography, values, memories and carry-forward text of approved profiles,
   but not family names. The search box keeps the query, and a "Clear search and
   filters" link resets it. The server links a family member only when the
-  address belongs to a currently published profile.
+  address belongs to a currently published profile. A whole directory card opens
+  its profile. Cards and profile sections ease into place one after another, and
+  a card lifts slightly when pointed at or focused; that motion is turned off
+  when the visitor's device asks to reduce motion.
 
 ## Architecture
 
@@ -205,8 +208,11 @@ profile slugs and URL schemes before any draft can be saved.
 | each `allowedViewers` entry | 254 |
 | any URL | 500 |
 
-The retained `profiles/example-river-okonkwo.json` is explicitly fictional. It
-is not inserted into the database automatically. See [CONTRIBUTING.md](CONTRIBUTING.md)
+The example profiles in `profiles/` are explicitly fictional: River Okonkwo,
+whose example fills in every section, and River's relatives Ada and Tobi, whose
+pages link to each other and to River's. River's picture is a drawing kept in
+`assets/images/examples/`. The examples are not inserted into the database
+automatically. See [CONTRIBUTING.md](CONTRIBUTING.md)
 for the provenance-aware import command and consent cautions.
 
 ## Documentation

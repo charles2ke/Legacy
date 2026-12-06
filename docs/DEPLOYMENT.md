@@ -16,6 +16,8 @@ code is never deployed. The copy contains:
   `data/config.json` instead of `/api/*`, using relative paths that work under
   a project path such as `/legacy/`;
 - the browser code those pages need (not `assets/js/app.js`);
+- the images committed under `assets/images/` that published profiles use, such
+  as the drawing on River Okonkwo's fictional example;
 - the profiles committed to `profiles/` that pass `npm run validate` as a
   **public** instance. The build always validates as public, whatever
   `LEGACY_INSTANCE` says, because a Pages site is public even when its
