@@ -1,0 +1,45 @@
+{
+  "slug": "example-ada-okonkwo",
+  "name": "Ada Okonkwo (fictional example)",
+  "introduction": "A fictional demonstration profile. Ada is not a real person; this entry shows how relatives who each have a profile can link to one another.",
+  "story": "Ada opened a repair shop on the corner where the buses turned, and kept it open for thirty-one years. Radios, kettles, sewing machines and, later, laptops waited on numbered shelves, each with a paper tag tied to it.\n\nThe tag mattered more than the tools. Before anyone opened a case, they wrote down what the owner said was wrong, in the owner's own words. Half the time, Ada said, the answer was already written there.\n\nShe taught both of her children to solder at the back bench. River stayed with the machines. Tobi went to the ovens of the bakery next door, and Ada never stopped pretending to be surprised.",
+  "carryForward": "Write down what is wrong before you try to fix it. Most of the work is listening.",
+  "visibility": "public",
+  "admins": [
+    "charles2ke"
+  ],
+  "values": [
+    "Listen before you open the case",
+    "A fair price, said out loud",
+    "Teach while you work"
+  ],
+  "work": [
+    {
+      "title": "The corner repair shop (example)",
+      "description": "A fictional shop that mended household machines for three decades and lent tools to anyone who promised to bring them back."
+    },
+    {
+      "title": "The tag ledger (example)",
+      "description": "Fictional notebooks recording every fault in the customer's own words, later typed up by River into a list anyone could search."
+    }
+  ],
+  "memories": [
+    "The bell over the shop door, which rang twice because of a loose screw nobody was allowed to tighten.",
+    "Saturday mornings spent teaching the neighbours' children to change a plug."
+  ],
+  "family": [
+    {
+      "relation": "child",
+      "name": "River Okonkwo (fictional)",
+      "slug": "example-river-okonkwo",
+      "note": "Learned to solder at the back bench and never left the machines."
+    },
+    {
+      "relation": "child",
+      "name": "Tobi Okonkwo (fictional)",
+      "slug": "example-tobi-okonkwo",
+      "note": "Chose the bakery next door, and still mends the shop kettle."
+    }
+  ],
+  "fictional": true
+}

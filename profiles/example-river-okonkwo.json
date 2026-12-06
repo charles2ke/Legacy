@@ -1,8 +1,13 @@
 {
   "slug": "example-river-okonkwo",
   "name": "River Okonkwo (fictional example)",
-  "introduction": "A fictional demonstration profile. River is not a real person; this entry exists only to show how a Legacy profile looks.",
+  "introduction": "A fictional demonstration profile. River is not a real person; this entry exists only to show how a complete Legacy profile looks, with every section filled in.",
+  "image": {
+    "src": "assets/images/examples/river-okonkwo-workbench.svg",
+    "alt": "Drawing for a fictional example, not a photograph: a repair bench under a lamp beside a rainy window, with a soldering iron wrapped in tape, an old laptop showing a library catalogue, a mug of tea and a stack of library books."
+  },
   "story": "River learned to fix things in a repair shop that smelled of solder and rain. Nothing there was ever thrown away before someone had argued with it for an afternoon.\n\nLater River wrote small tools for a neighbourhood library: a catalogue that ran on an old laptop, a sign-up sheet for reading nights, a script that reminded volunteers to lock the back door. None of it was famous. All of it was used.\n\nRiver liked explaining things more than building them, and kept a notebook of the questions people were embarrassed to ask out loud.",
+  "autobiography": "I grew up above my mother Ada's repair shop, where radios, kettles and sewing machines waited on numbered shelves. The first rule of the shop was that you wrote the fault on the tag before you touched anything. I kept that habit, and later I wrote it at the top of every script.\n\nThe library work began by accident. A volunteer asked whether the old catalogue laptop could be saved, and I said yes before checking. It took three weekends, a borrowed battery and a great deal of tea. The laptop ran the catalogue for six more years.\n\nReading nights grew out of the catalogue. Once people could see what the library held, they wanted to talk about it, so I left the lights on late on Thursdays. My brother Tobi brought the bread, which is the real reason anyone stayed.\n\nIn later years I taught short evening classes called 'Ask the obvious question', built around the notebook. There was one rule: nobody apologised for asking.",
   "carryForward": "Fix one small thing for someone who did not ask, and write down how you did it so the next person does not have to guess.",
   "visibility": "public",
   "admins": [
@@ -11,7 +16,9 @@
   "values": [
     "Repair before replacement",
     "Patient explanations",
-    "Small tools, used often"
+    "Small tools, used often",
+    "Write down what you learned",
+    "Leave the lights on for latecomers"
   ],
   "work": [
     {
@@ -22,6 +29,10 @@
     {
       "title": "Notebook of embarrassing questions (example)",
       "description": "A fictional collection of plain-language answers to questions people were afraid to ask."
+    },
+    {
+      "title": "Lock-up reminder (example)",
+      "description": "A fictional ten-line script that reminded the last volunteer out to lock the back door. People kept it running mostly because they liked replying to it."
     }
   ],
   "links": [
@@ -32,21 +43,30 @@
     {
       "label": "Photos (example)",
       "url": "https://example.com/river-photos"
+    },
+    {
+      "label": "Evening class notes (example)",
+      "url": "https://example.com/ask-the-obvious-question"
     }
   ],
   "memories": [
     "Reading nights ran late every winter, and nobody ever admitted to being the last one out.",
-    "A soldering iron with tape on the handle that outlasted three laptops."
+    "A soldering iron with tape on the handle that outlasted three laptops.",
+    "The chalk rule on the back wall of the shop: label the fault before you open the case.",
+    "Tobi's bread on reading nights, cut thick and always gone before the second chapter."
   ],
   "family": [
     {
       "relation": "parent",
       "name": "Ada Okonkwo (fictional)",
+      "slug": "example-ada-okonkwo",
       "note": "Ran the repair shop where River learned to solder."
     },
     {
       "relation": "sibling",
-      "name": "Tobi Okonkwo (fictional)"
+      "name": "Tobi Okonkwo (fictional)",
+      "slug": "example-tobi-okonkwo",
+      "note": "Brought the bread to every reading night."
     }
   ],
   "fictional": true

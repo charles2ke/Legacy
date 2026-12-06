@@ -42,8 +42,11 @@ ownership or publication action, an operator must separately verify provenance,
 authority, content rights and consent. Do not put private consent evidence into
 the database or repository.
 
-The included River Okonkwo file is labelled fictional in its name, introduction
-and `fictional` field. It is demonstration content, not a real biography.
+The included Okonkwo example files (River, Ada and Tobi) are labelled fictional
+in their names, introductions and `fictional` field, and a test keeps every
+`example-*` profile (and any image description it has) labelled that way. They
+are demonstration content, not real biographies, and River's picture is a
+drawing, not a photograph.
 
 ## Code changes
 

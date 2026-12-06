@@ -37,6 +37,20 @@ test('the profiles shipped in this repository are valid', async () => {
   assert.ok(result.count >= 1);
 });
 
+test('the example profiles shipped in this repository say that they are fictional', async () => {
+  const shipped = (name) => new URL(`../profiles/${name}`, import.meta.url);
+  const { profiles } = JSON.parse(await readFile(shipped('index.json'), 'utf8'));
+  const examples = profiles.filter((slug) => slug.startsWith('example-'));
+  assert.ok(examples.length >= 1);
+  for (const slug of examples) {
+    const profile = JSON.parse(await readFile(shipped(`${slug}.json`), 'utf8'));
+    assert.equal(profile.fictional, true, slug);
+    assert.match(profile.name, /\(fictional example\)$/, slug);
+    assert.match(profile.introduction, /^A fictional demonstration profile\./, slug);
+    if (profile.image) assert.match(profile.image.alt, /fictional/i, slug);
+  }
+});
+
 test('a valid directory passes', async (t) => {
   const dir = await fixture(t, {
     files: { 'someone.json': exampleProfile('someone') },

@@ -69,6 +69,14 @@ function profileCard(profile) {
   return card;
 }
 
+// Directory cards and the parts of a profile rise into place one after another
+// (see styles.css). The delay stops growing after a few items, so a long page
+// never keeps its last part waiting.
+function stagger(nodes) {
+  nodes.forEach((node, index) => node.style.setProperty('--stagger', String(Math.min(index, 8))));
+  return nodes;
+}
+
 function hasActiveFilters(query) {
   return FILTER_KEYS.some((key) => (query.get(key) || '').trim() !== '');
 }
@@ -112,7 +120,7 @@ function renderList(container, profiles, pagination) {
     return;
   }
   const list = el('ul', null, 'card-list');
-  for (const profile of profiles) list.append(profileCard(profile));
+  list.append(...stagger(profiles.map((profile) => profileCard(profile))));
   const summary = el(
     'p',
     `Page ${pagination.page} of ${Math.max(1, pagination.pages)} · ${pagination.total} profile${pagination.total === 1 ? '' : 's'}`,
@@ -140,7 +148,7 @@ function renderProfile(container, profile) {
   const backLink = el('a', '← All profiles');
   backLink.href = 'profiles.html';
   back.append(backLink);
-  container.replaceChildren(...renderProfileParts(profile), back);
+  container.replaceChildren(...stagger([...renderProfileParts(profile), back]));
   document.title = `${profile.name} — Legacy`;
 }
 

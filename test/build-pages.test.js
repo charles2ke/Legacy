@@ -23,7 +23,10 @@ test('builds a static copy of the public pages and profiles', async (t) => {
   }
   const { profiles } = JSON.parse(await readFile(path.join(out, 'data', 'profiles.json'), 'utf8'));
   assert.equal(profiles.length, count);
-  assert.ok(profiles.some((profile) => profile.slug === 'example-river-okonkwo'));
+  const river = profiles.find((profile) => profile.slug === 'example-river-okonkwo');
+  assert.ok(river);
+  // Images used by published profiles are copied too, such as the drawing on River's example.
+  await access(path.join(out, river.image.src));
   assert.deepEqual(JSON.parse(await readFile(path.join(out, 'data', 'config.json'), 'utf8')), {
     removalContact: null,
   });
