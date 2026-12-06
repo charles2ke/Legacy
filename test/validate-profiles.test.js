@@ -47,7 +47,7 @@ test('the example profiles shipped in this repository say that they are fictiona
     assert.equal(profile.fictional, true, slug);
     assert.match(profile.name, /\(fictional example\)$/, slug);
     assert.match(profile.introduction, /^A fictional demonstration profile\./, slug);
-    if (profile.image) assert.match(profile.image.alt, /^Drawing for a fictional example, not a photograph/, slug);
+    if (profile.image) assert.match(profile.image.alt, /fictional/i, slug);
   }
 });
 

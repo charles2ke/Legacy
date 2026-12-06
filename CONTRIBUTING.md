@@ -44,8 +44,9 @@ the database or repository.
 
 The included Okonkwo example files (River, Ada and Tobi) are labelled fictional
 in their names, introductions and `fictional` field, and a test keeps every
-`example-*` profile labelled that way. They are demonstration content, not real
-biographies, and River's picture is a drawing, not a photograph.
+`example-*` profile (and any image description it has) labelled that way. They
+are demonstration content, not real biographies, and River's picture is a
+drawing, not a photograph.
 
 ## Code changes
 
