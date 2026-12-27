@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import argon2 from 'argon2';
 import { csrfSync } from 'csrf-sync';
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import session from 'express-session';
 import helmet from 'helmet';
 
@@ -160,6 +160,14 @@ export async function createApp({ config, database, mailer, logger = console, au
     }),
   );
   app.use(express.json({ limit: '100kb' }));
+  app.get('/healthz', async (req, res) => {
+    try {
+      await database.get('SELECT 1');
+      res.json({ status: 'ok' });
+    } catch {
+      res.status(503).json({ status: 'unavailable' });
+    }
+  });
   app.use(
     session({
       name: 'legacy.sid',

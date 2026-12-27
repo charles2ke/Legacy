@@ -89,6 +89,22 @@ async function createModerator(database, email = 'moderator@example.test') {
   ]);
 }
 
+test('health endpoint reports database readiness without exposing errors', async (t) => {
+  const { app, database } = await fixture(t);
+  await supertest(app).get('/healthz').expect(200, { status: 'ok' });
+
+  const originalGet = database.get;
+  database.get = async () => {
+    throw new Error('database connection details');
+  };
+  try {
+    const response = await supertest(app).get('/healthz').expect(503, { status: 'unavailable' });
+    assert.doesNotMatch(JSON.stringify(response.body), /database connection details/);
+  } finally {
+    database.get = originalGet;
+  }
+});
+
 function login(agent, email) {
   return mutate(agent, 'post', '/api/auth/login', { email, password });
 }
