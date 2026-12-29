@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,26 +12,25 @@ import helmet from 'helmet';
 import { validateProfile } from '../assets/js/profile-schema.js';
 import { SEARCH_LIST_FIELDS, SEARCH_TEXT_FIELDS } from '../assets/js/render.js';
 import { SESSION_MAX_AGE_MS } from './config.js';
+import { checkSecondFactor, refuseSecondFactor, registerAccountSecurity } from './account-security.js';
+import {
+  audit,
+  jsonError,
+  normalizeEmail,
+  pagination,
+  parseContent,
+  sessionAuthHash,
+  sha256,
+  validEmail,
+} from './helpers.js';
+import { registerLegacyContacts } from './legacy-contacts.js';
+import { ownsReferencedMedia, registerMedia, removeProfile } from './media.js';
+import { registerReports } from './reports.js';
 import { SqliteSessionStore } from './session-store.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RESET_LIFETIME_MS = 30 * 60 * 1000;
-
-function jsonError(res, status, message, details) {
-  return res.status(status).json({ error: message, ...(details ? { details } : {}) });
-}
-
-function normalizeEmail(value) {
-  return typeof value === 'string' ? value.trim().toLowerCase() : '';
-}
-
-function validEmail(email) {
-  if (!email || email.length > 254) return false;
-  if ([...email].some((character) => /\s/.test(character))) return false;
-  const at = email.indexOf('@');
-  const dot = email.lastIndexOf('.');
-  return at > 0 && at === email.lastIndexOf('@') && dot > at + 1 && dot < email.length - 1;
-}
+const MISSING_PHOTO = 'image.src: this photo is no longer in your account; upload it again';
 
 function validPassword(password) {
   return typeof password === 'string' && password.length >= 12 && password.length <= 200;
@@ -42,40 +41,29 @@ function parseProfile(value) {
   return validation.valid ? { profile: value } : { errors: validation.errors };
 }
 
-function parseContent(row, key = 'content_json') {
-  return row?.[key] ? JSON.parse(row[key]) : null;
-}
-
-function contentHash(contentJson) {
-  return createHash('sha256').update(contentJson).digest('hex');
-}
-
-// A session is bound to the account's current password hash and checked on
-// every request. Deleting session rows is not enough on its own: a request
-// still running writes its session back when it finishes, and SQLite can give
-// a deleted account's id to the next new account.
-function sessionAuthHash(secret, passwordHash) {
-  return createHmac('sha256', secret).update(passwordHash).digest('base64url');
-}
-
 async function startSession(req, secret, userId, passwordHash) {
   await sessionRegenerate(req);
   req.session.userId = userId;
   req.session.authHash = sessionAuthHash(secret, passwordHash);
 }
 
+// The signed-in user behind a request, or null.
+async function sessionUser(database, secret, req) {
+  if (!req.session.userId) return null;
+  const user = await database.get('SELECT id, role, password_hash FROM users WHERE id = ?', [req.session.userId]);
+  if (!user || req.session.authHash !== sessionAuthHash(secret, user.password_hash)) return null;
+  return { id: user.id, role: user.role };
+}
+
 function authenticate(database, secret) {
   return async (req, res, next) => {
     try {
-      if (!req.session.userId) return jsonError(res, 401, 'Authentication required');
-      const user = await database.get('SELECT id, role, password_hash FROM users WHERE id = ?', [
-        req.session.userId,
-      ]);
-      if (!user || req.session.authHash !== sessionAuthHash(secret, user.password_hash)) {
-        await sessionDestroy(req);
+      const user = await sessionUser(database, secret, req);
+      if (!user) {
+        if (req.session.userId) await sessionDestroy(req);
         return jsonError(res, 401, 'Authentication required');
       }
-      req.user = { id: user.id, role: user.role };
+      req.user = user;
       next();
     } catch (error) {
       next(error);
@@ -94,13 +82,6 @@ function sessionRegenerate(req) {
 
 function sessionDestroy(req) {
   return new Promise((resolve, reject) => req.session.destroy((error) => (error ? reject(error) : resolve())));
-}
-
-async function audit(database, actorUserId, profileId, action, details = null) {
-  await database.run(
-    'INSERT INTO audit_log (actor_user_id, profile_id, action, details_json) VALUES (?, ?, ?, ?)',
-    [actorUserId || null, profileId || null, action, details ? JSON.stringify(details) : null],
-  );
 }
 
 async function ownedProfile(database, profileId, userId) {
@@ -189,6 +170,26 @@ export async function createApp({ config, database, mailer, logger = console, au
     message: { error: 'Too many attempts; try again later' },
   });
 
+  const { sendVerification } = registerAccountSecurity(app, {
+    database,
+    config,
+    mailer,
+    requireUser,
+    authLimiter,
+    afterReply,
+  });
+
+  // For uptime monitoring: proves that the server answers and can read its database.
+  app.get('/api/health', async (req, res) => {
+    try {
+      await database.get('SELECT COUNT(*) FROM profiles');
+      res.json({ status: 'ok' });
+    } catch (error) {
+      logger.error('Health check failed', error);
+      jsonError(res, 503, 'Database unavailable');
+    }
+  });
+
   app.get('/api/config', (req, res) => {
     res.json({
       removalContact: config.publicRemovalUrl,
@@ -216,6 +217,7 @@ export async function createApp({ config, database, mailer, logger = console, au
       }
       await startSession(req, config.sessionSecret, result.lastID, passwordHash);
       res.status(201).json({ id: result.lastID, role: 'owner' });
+      if (mailer.configured) afterReply(res, 'Verification email failed', () => sendVerification(email));
     } catch (error) {
       next(error);
     }
@@ -229,6 +231,10 @@ export async function createApp({ config, database, mailer, logger = console, au
       if (!user || !(await argon2.verify(user.password_hash, req.body.password || ''))) {
         return jsonError(res, 401, 'Invalid email or password');
       }
+      const secondFactor = await database.transaction((transaction) =>
+        checkSecondFactor(transaction, user.id, req.body.code),
+      );
+      if (refuseSecondFactor(res, secondFactor)) return;
       await startSession(req, config.sessionSecret, user.id, user.password_hash);
       res.json({ id: user.id, role: user.role });
     } catch (error) {
@@ -250,7 +256,7 @@ export async function createApp({ config, database, mailer, logger = console, au
   // because SQLite can give a deleted account's id to the next new account.
   async function sendResetLink(email) {
     const token = randomBytes(32).toString('base64url');
-    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const tokenHash = sha256(token);
     const expiresAt = new Date(Date.now() + RESET_LIFETIME_MS).toISOString();
     const user = await database.transaction(async (transaction) => {
       const account = await transaction.get('SELECT id, email FROM users WHERE email = ?', [email]);
@@ -286,7 +292,7 @@ export async function createApp({ config, database, mailer, logger = console, au
       if (!validPassword(req.body.password) || typeof req.body.token !== 'string') {
         return jsonError(res, 400, 'A valid token and password of at least 12 characters are required');
       }
-      const tokenHash = createHash('sha256').update(req.body.token).digest('hex');
+      const tokenHash = sha256(req.body.token);
       const reset = await database.get(
         `SELECT id, user_id FROM password_reset_tokens
           WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`,
@@ -323,10 +329,42 @@ export async function createApp({ config, database, mailer, logger = console, au
 
   app.get('/api/me', requireUser, async (req, res, next) => {
     try {
-      const user = await database.get('SELECT id, email, role, created_at FROM users WHERE id = ?', [
-        req.session.userId,
-      ]);
-      res.json(user);
+      const user = await database.get(
+        `SELECT u.id, u.email, u.role, u.created_at, v.verified_at, t.enabled_at, s.prompts_enabled,
+                (SELECT COUNT(*) FROM recovery_codes c WHERE c.user_id = u.id) AS recovery_codes
+           FROM users u
+           LEFT JOIN email_verifications v ON v.user_id = u.id
+           LEFT JOIN two_factor t ON t.user_id = u.id
+           LEFT JOIN user_settings s ON s.user_id = u.id
+          WHERE u.id = ?`,
+        [req.user.id],
+      );
+      if (!user) return jsonError(res, 401, 'Authentication required');
+      res.json({
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        created_at: user.created_at,
+        emailVerified: Boolean(user.verified_at),
+        twoFactorEnabled: Boolean(user.enabled_at),
+        recoveryCodesLeft: user.recovery_codes,
+        promptsEnabled: user.prompts_enabled === 1,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.put('/api/me/settings', requireUser, async (req, res, next) => {
+    try {
+      const promptsEnabled = req.body?.promptsEnabled;
+      if (typeof promptsEnabled !== 'boolean') return jsonError(res, 400, 'promptsEnabled must be true or false');
+      await database.run(
+        `INSERT INTO user_settings (user_id, prompts_enabled) VALUES (?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET prompts_enabled = excluded.prompts_enabled`,
+        [req.user.id, promptsEnabled ? 1 : 0],
+      );
+      res.json({ promptsEnabled });
     } catch (error) {
       next(error);
     }
@@ -419,16 +457,69 @@ export async function createApp({ config, database, mailer, logger = console, au
             WHERE actor_user_id = ? ORDER BY id`,
           [userId],
         );
-        return { user, profiles, revisions, decisions, activity };
+        const extras = await transaction.get(
+          `SELECT (SELECT prompts_enabled FROM user_settings WHERE user_id = $user) AS prompts_enabled,
+                  (SELECT verified_at FROM email_verifications WHERE user_id = $user) AS verified_at,
+                  (SELECT enabled_at FROM two_factor WHERE user_id = $user) AS two_factor_at`,
+          { $user: userId },
+        );
+        const media = await transaction.all(
+          'SELECT id, mime, size, created_at FROM media WHERE owner_user_id = ? ORDER BY created_at, id',
+          [userId],
+        );
+        const legacyContact = await transaction.get(
+          `SELECT contact_email, status, request_reason, requested_at, handed_over_at, created_at
+             FROM legacy_contacts WHERE owner_user_id = ?`,
+          [userId],
+        );
+        const legacyRoles = await transaction.all(
+          `SELECT status, request_reason, requested_at, handed_over_at, decision_note, created_at
+             FROM legacy_contacts WHERE contact_user_id = ? ORDER BY id`,
+          [userId],
+        );
+        return { user, profiles, revisions, decisions, activity, extras, media, legacyContact, legacyRoles };
       });
       if (!exportedData) return jsonError(res, 401, 'Authentication required');
-      const { user, profiles, revisions, decisions, activity } = exportedData;
+      const { user, profiles, revisions, decisions, activity, extras, media, legacyContact, legacyRoles } = exportedData;
       const contentById = new Map(revisions.map((row) => [row.id, parseContent(row)]));
       const exportedAt = new Date().toISOString();
       const payload = {
         format: 'legacy-export/1',
         exportedAt,
-        account: { email: user.email, role: user.role, createdAt: user.created_at },
+        account: {
+          email: user.email,
+          role: user.role,
+          createdAt: user.created_at,
+          emailVerifiedAt: extras.verified_at,
+          twoFactorEnabledAt: extras.two_factor_at,
+          promptsEnabled: extras.prompts_enabled === 1,
+        },
+        // The files themselves are not in this JSON; each URL works while the
+        // owner is signed in.
+        photos: media.map((row) => ({
+          url: new URL(`/media/${row.id}`, config.appBaseUrl).toString(),
+          type: row.mime,
+          size: row.size,
+          createdAt: row.created_at,
+        })),
+        legacyContact: legacyContact
+          ? {
+              email: legacyContact.contact_email,
+              status: legacyContact.status,
+              requestReason: legacyContact.request_reason,
+              requestedAt: legacyContact.requested_at,
+              handedOverAt: legacyContact.handed_over_at,
+              createdAt: legacyContact.created_at,
+            }
+          : null,
+        actingAsLegacyContact: legacyRoles.map((row) => ({
+          status: row.status,
+          requestReason: row.request_reason,
+          requestedAt: row.requested_at,
+          handedOverAt: row.handed_over_at,
+          decisionNote: row.decision_note,
+          createdAt: row.created_at,
+        })),
         profiles: profiles.map((profile) => ({
           id: profile.id,
           slug: profile.slug,
@@ -547,6 +638,7 @@ export async function createApp({ config, database, mailer, logger = console, au
       if (parsed.errors) return jsonError(res, 400, 'Profile validation failed', parsed.errors);
       try {
         const profile = await database.transaction(async (transaction) => {
+          if (!(await ownsReferencedMedia(transaction, parsed.profile, req.user.id))) return null;
           const inserted = await transaction.run(
             'INSERT INTO profiles (owner_user_id, slug) VALUES (?, ?)',
             [req.session.userId, parsed.profile.slug],
@@ -562,6 +654,7 @@ export async function createApp({ config, database, mailer, logger = console, au
           await audit(transaction, req.session.userId, inserted.lastID, 'profile.created');
           return inserted;
         });
+        if (!profile) return jsonError(res, 400, 'Profile validation failed', [MISSING_PHOTO]);
         res.status(201).json({ id: profile.lastID, status: 'draft' });
       } catch (error) {
         if (error.code === 'SQLITE_CONSTRAINT') return jsonError(res, 409, 'That profile address is already used');
@@ -588,7 +681,8 @@ export async function createApp({ config, database, mailer, logger = console, au
       ]);
       if (slugConflict) return jsonError(res, 409, 'That profile address is already used');
       try {
-        await database.transaction(async (transaction) => {
+        const saved = await database.transaction(async (transaction) => {
+          if (!(await ownsReferencedMedia(transaction, parsed.profile, req.user.id))) return false;
           const revision = await transaction.run(
             'INSERT INTO profile_revisions (profile_id, content_json, created_by_user_id) VALUES (?, ?, ?)',
             [current.id, JSON.stringify(parsed.profile), req.session.userId],
@@ -599,12 +693,59 @@ export async function createApp({ config, database, mailer, logger = console, au
             [parsed.profile.slug, revision.lastID, current.id, req.session.userId],
           );
           await audit(transaction, req.session.userId, current.id, 'profile.draft_saved');
+          return true;
         });
+        if (!saved) return jsonError(res, 400, 'Profile validation failed', [MISSING_PHOTO]);
       } catch (error) {
         if (error.code === 'SQLITE_CONSTRAINT') return jsonError(res, 409, 'That profile address is already used');
         throw error;
       }
       res.json({ id: current.id, status: 'draft' });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Every saved version stays readable by its owner. Going back to one is an
+  // ordinary draft save from the editor, so it is reviewed like any other edit.
+  app.get('/api/me/profiles/:id/revisions', requireUser, async (req, res, next) => {
+    try {
+      const profile = await ownedProfile(database, req.params.id, req.user.id);
+      if (!profile) return jsonError(res, 404, 'Profile not found');
+      const { page, limit, offset } = pagination(req.query, { defaultLimit: 20, maxLimit: 50 });
+      const { total } = await database.get('SELECT COUNT(*) AS total FROM profile_revisions WHERE profile_id = ?', [
+        profile.id,
+      ]);
+      const rows = await database.all(
+        `SELECT r.id, r.created_at, EXISTS (SELECT 1 FROM moderation_decisions m
+                  WHERE m.revision_id = r.id AND m.decision = 'approved') AS approved
+           FROM profile_revisions r WHERE r.profile_id = ? ORDER BY r.id DESC LIMIT ? OFFSET ?`,
+        [profile.id, limit, offset],
+      );
+      res.json({
+        revisions: rows.map((row) => ({
+          id: row.id,
+          createdAt: row.created_at,
+          isDraft: row.id === profile.draft_revision_id,
+          isPublished: row.id === profile.approved_revision_id,
+          wasApproved: row.approved === 1,
+        })),
+        pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/me/profiles/:id/revisions/:revisionId', requireUser, async (req, res, next) => {
+    try {
+      const row = await database.get(
+        `SELECT r.id, r.created_at, r.content_json FROM profile_revisions r JOIN profiles p ON p.id = r.profile_id
+          WHERE r.id = ? AND p.id = ? AND p.owner_user_id = ?`,
+        [req.params.revisionId, req.params.id, req.user.id],
+      );
+      if (!row) return jsonError(res, 404, 'Version not found');
+      res.json({ id: row.id, createdAt: row.created_at, profile: parseContent(row) });
     } catch (error) {
       next(error);
     }
@@ -656,7 +797,7 @@ export async function createApp({ config, database, mailer, logger = console, au
           [req.params.id, req.session.userId],
         );
         if (!profile) return false;
-        await transaction.run('DELETE FROM profiles WHERE id = ?', [profile.id]);
+        await removeProfile(transaction, profile.id, req.session.userId);
         // The profile's own audit rows cascade away, so this record keeps no
         // link to it and stores no content such as the address.
         await audit(transaction, req.session.userId, null, 'profile.deleted', {
@@ -674,8 +815,7 @@ export async function createApp({ config, database, mailer, logger = console, au
 
   app.get('/api/moderation/profiles', requireUser, moderatorOnly, async (req, res, next) => {
     try {
-      const page = Math.max(1, Number.parseInt(req.query.page || '1', 10) || 1);
-      const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit || '20', 10) || 20));
+      const { page, limit, offset } = pagination(req.query, { defaultLimit: 20, maxLimit: 50 });
       const count = await database.get(
         `SELECT COUNT(*) AS total FROM profiles WHERE status = 'pending'`,
       );
@@ -686,7 +826,7 @@ export async function createApp({ config, database, mailer, logger = console, au
            LEFT JOIN profile_revisions a ON a.id = p.approved_revision_id
           WHERE p.status = 'pending' ORDER BY p.updated_at ASC, p.id ASC
           LIMIT ? OFFSET ?`,
-        [limit, (page - 1) * limit],
+        [limit, offset],
       );
       res.json({
         profiles: rows.map((row) => ({
@@ -696,7 +836,7 @@ export async function createApp({ config, database, mailer, logger = console, au
           updatedAt: row.updated_at,
           consentedAt: row.consented_at,
           revisionId: row.draft_revision_id,
-          contentHash: contentHash(row.content_json),
+          contentHash: sha256(row.content_json),
           draft: parseContent(row),
           approved: parseContent(row, 'approved_json'),
         })),
@@ -741,7 +881,7 @@ export async function createApp({ config, database, mailer, logger = console, au
         if (!profile || profile.status !== 'pending' || !profile.consented_at) {
           return { conflict: 'Profile is not awaiting review' };
         }
-        if (profile.draft_revision_id !== revisionId || contentHash(profile.content_json) !== reviewedHash) {
+        if (profile.draft_revision_id !== revisionId || sha256(profile.content_json) !== reviewedHash) {
           return { conflict: 'This profile was changed after you loaded it; reload to review the latest revision' };
         }
         await transaction.run(
@@ -783,8 +923,7 @@ export async function createApp({ config, database, mailer, logger = console, au
 
   app.get('/api/moderation/audit', requireUser, moderatorOnly, async (req, res, next) => {
     try {
-      const page = Math.max(1, Number.parseInt(req.query.page || '1', 10) || 1);
-      const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit || '50', 10) || 50));
+      const { page, limit, offset } = pagination(req.query, { defaultLimit: 50, maxLimit: 100 });
       const count = await database.get('SELECT COUNT(*) AS total FROM audit_log');
       // A profile address is shown only once the owner has submitted it for
       // review; private drafts stay private even from moderators.
@@ -797,7 +936,7 @@ export async function createApp({ config, database, mailer, logger = console, au
            LEFT JOIN users u ON u.id = l.actor_user_id
            LEFT JOIN profiles p ON p.id = l.profile_id
           ORDER BY l.id DESC LIMIT ? OFFSET ?`,
-        [limit, (page - 1) * limit],
+        [limit, offset],
       );
       res.json({
         events: rows.map((row) => ({
@@ -820,8 +959,7 @@ export async function createApp({ config, database, mailer, logger = console, au
 
   app.get('/api/profiles', async (req, res, next) => {
     try {
-      const page = Math.max(1, Number.parseInt(req.query.page || '1', 10) || 1);
-      const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit || '12', 10) || 12));
+      const { page, limit, offset } = pagination(req.query, { defaultLimit: 12, maxLimit: 50 });
       const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
       const filters = [];
       const params = [];
@@ -854,7 +992,7 @@ export async function createApp({ config, database, mailer, logger = console, au
          WHERE p.approved_revision_id IS NOT NULL ${where}
          ORDER BY lower(json_extract(r.content_json, '$.name')) ASC, p.slug ASC
          LIMIT ? OFFSET ?`,
-        [...params, limit, (page - 1) * limit],
+        [...params, limit, offset],
       );
       res.json({
         profiles: rows.map((row) => {
@@ -923,16 +1061,33 @@ export async function createApp({ config, database, mailer, logger = console, au
     standardHeaders: 'draft-8',
     legacyHeaders: false,
   });
+  const context = {
+    database,
+    config,
+    mailer,
+    requireUser,
+    moderatorOnly,
+    authLimiter,
+    pageLimiter,
+    afterReply,
+    viewer: (req) => sessionUser(database, config.sessionSecret, req),
+  };
+  registerMedia(app, context);
+  registerReports(app, context);
+  registerLegacyContacts(app, context);
+
   app.use('/assets', pageLimiter, express.static(path.join(root, 'assets'), { index: false }));
   for (const page of [
     'index.html',
     'profiles.html',
     'profile.html',
+    'keepsake.html',
     'contribute.html',
     'login.html',
     'signup.html',
     'recover.html',
     'reset.html',
+    'verify.html',
     'dashboard.html',
     'editor.html',
     'account.html',
@@ -947,6 +1102,9 @@ export async function createApp({ config, database, mailer, logger = console, au
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
     if (error.code === 'EBADCSRFTOKEN') return jsonError(res, 403, 'Invalid CSRF token');
+    if (error.type === 'entity.too.large') {
+      return jsonError(res, 413, 'That is too large; photos can be up to 5 MB');
+    }
     logger.error(error);
     return jsonError(res, 500, 'Unexpected server error');
   });

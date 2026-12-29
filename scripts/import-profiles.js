@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { validateProfile } from '../assets/js/profile-schema.js';
+import { isUploadedImageSrc, validateProfile } from '../assets/js/profile-schema.js';
 import { loadConfig } from '../src/config.js';
 import { openDatabase } from '../src/database.js';
 
@@ -22,6 +22,9 @@ for (const slug of index.profiles) {
   const validation = validateProfile(profile);
   if (!validation.valid || profile.slug !== slug) {
     throw new Error(`${slug}: ${validation.errors.join('; ') || 'slug does not match filename'}`);
+  }
+  if (isUploadedImageSrc(profile.image?.src)) {
+    throw new Error(`${slug}: image.src names a photo uploaded to another server; upload it again after importing`);
   }
   candidates.push({ slug, profile });
 }
