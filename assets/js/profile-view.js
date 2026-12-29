@@ -4,7 +4,8 @@
 // textContent or as attributes on elements created here, so submitted HTML or
 // scripts are never executed.
 
-import { safeFamily, safeImage, safeLinks, safeWork, toParagraphs } from './render.js';
+import { isUploadedImageSrc, IMAGE_PATH_PREFIX } from './profile-schema.js';
+import { profilePageUrl, safeFamily, safeImage, safeLinks, safeWork, toParagraphs } from './render.js';
 
 export function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -17,13 +18,18 @@ function heading(level, text) {
   return el(`h${Math.min(Math.max(level, 1), 6)}`, text);
 }
 
-function imageFigure(image, deferImages) {
+function imageFigure(image, { deferImages, printBase }) {
   const figure = el('figure', null, 'profile-image');
+  if (printBase && !isUploadedImageSrc(image.src) && !image.src.trim().startsWith(IMAGE_PATH_PREFIX)) {
+    figure.append(el('figcaption', `Picture kept on another site: ${image.alt} (${image.src})`));
+    return figure;
+  }
   const show = () => {
     const img = el('img');
     img.src = image.src;
     img.alt = image.alt;
-    img.loading = 'lazy';
+    // Printing does not wait for pictures further down the page.
+    if (!printBase) img.loading = 'lazy';
     figure.replaceChildren(img);
   };
   if (!deferImages) {
@@ -45,10 +51,23 @@ function imageFigure(image, deferImages) {
 /**
  * Returns the elements that display `profile`. `headingLevel` is the level of
  * the name heading, so the profile can sit under another page's headings.
- * `deferImages` waits for a click before loading an outside image.
+ * `deferImages` waits for a click before loading an outside image. `printBase`
+ * is the site's address, given when the result is for paper: links are then
+ * written out as text and pictures on other sites are described, not fetched.
  */
-export function renderProfileParts(profile, { headingLevel = 1, deferImages = false } = {}) {
+export function renderProfileParts(profile, { headingLevel = 1, deferImages = false, printBase = null } = {}) {
   const parts = [];
+  const reference = (text, href, rel) => {
+    if (printBase) {
+      const node = el('span', text);
+      node.append(el('span', ` (${new URL(href, printBase)})`, 'print-address'));
+      return node;
+    }
+    const link = el('a', text);
+    link.href = href;
+    if (rel) link.rel = rel;
+    return link;
+  };
   const section = (title, node) => {
     const wrapper = el('section', null, 'profile-section');
     wrapper.append(heading(headingLevel + 1, title), node);
@@ -64,7 +83,7 @@ export function renderProfileParts(profile, { headingLevel = 1, deferImages = fa
   parts.push(header);
 
   const image = safeImage(profile.image);
-  if (image) parts.push(imageFigure(image, deferImages));
+  if (image) parts.push(imageFigure(image, { deferImages, printBase }));
 
   const story = el('div');
   for (const paragraph of toParagraphs(profile.story)) story.append(el('p', paragraph));
@@ -90,10 +109,7 @@ export function renderProfileParts(profile, { headingLevel = 1, deferImages = fa
       const entry = el('li');
       const title = heading(headingLevel + 2);
       if (item.url) {
-        const link = el('a', item.title);
-        link.href = item.url;
-        link.rel = 'nofollow ugc';
-        title.append(link);
+        title.append(reference(item.title, item.url, 'nofollow ugc'));
       } else {
         title.textContent = item.title;
       }
@@ -109,10 +125,7 @@ export function renderProfileParts(profile, { headingLevel = 1, deferImages = fa
     const list = el('ul', null, 'link-list');
     for (const item of links) {
       const entry = el('li');
-      const link = el('a', item.label);
-      link.href = item.url;
-      link.rel = 'nofollow ugc';
-      entry.append(link);
+      entry.append(reference(item.label, item.url, 'nofollow ugc'));
       list.append(entry);
     }
     parts.push(section('Where to find me', list));
@@ -131,9 +144,7 @@ export function renderProfileParts(profile, { headingLevel = 1, deferImages = fa
       const entry = el('li');
       entry.append(el('span', `${relation.label}: `, 'family-relation'));
       if (relation.href) {
-        const link = el('a', relation.name);
-        link.href = relation.href;
-        entry.append(link);
+        entry.append(reference(relation.name, relation.href));
       } else {
         entry.append(el('span', relation.name));
       }
@@ -145,4 +156,15 @@ export function renderProfileParts(profile, { headingLevel = 1, deferImages = fa
 
   parts.push(section('What I hope you carry forward', el('p', profile.carryForward)));
   return parts;
+}
+
+/** The whole profile laid out for paper, ending with where the copy came from. */
+export function renderKeepsakeParts(profile, baseUrl) {
+  const colophon = el('footer', null, 'colophon');
+  const today = new Date().toLocaleDateString('en', { dateStyle: 'long' });
+  colophon.append(
+    el('p', `Copied on ${today} from ${new URL(profilePageUrl(profile.slug), baseUrl)}`),
+    el('p', 'This is the version that was public on that day. Later changes, or its removal, do not show here.'),
+  );
+  return [...renderProfileParts(profile, { printBase: baseUrl }), colophon];
 }

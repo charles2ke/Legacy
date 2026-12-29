@@ -1,44 +1,10 @@
+import { initAccountFeatures } from './account-features.js';
+import { errorText, message, request } from './client.js';
+import { initEditorTools } from './editor-tools.js';
+import { initHandovers, initReports } from './moderation-queues.js';
 import { isSafeImageSrc, isSafeUrl, validateProfile } from './profile-schema.js';
 import { el, renderProfileParts } from './profile-view.js';
 import { diffProfiles, profilePageUrl, profileUrls } from './render.js';
-
-let csrfToken;
-
-async function request(url, options = {}, retried = false) {
-  const method = options.method || 'GET';
-  const headers = { Accept: 'application/json', ...(options.headers || {}) };
-  if (!['GET', 'HEAD'].includes(method)) {
-    csrfToken ||= (await (await fetch('/api/csrf')).json()).token;
-    headers['x-csrf-token'] = csrfToken;
-    headers['content-type'] = 'application/json';
-  }
-  const response = await fetch(url, { ...options, method, headers });
-  const body = response.status === 204 ? null : await response.json().catch(() => ({}));
-  if (!response.ok) {
-    // A new session, such as the one issued after a password change, has a
-    // new token. The rejected request did nothing, so it is safe to retry.
-    if (response.status === 403 && body?.error === 'Invalid CSRF token' && !retried) {
-      csrfToken = undefined;
-      return request(url, options, true);
-    }
-    const error = new Error(body?.error || 'Request failed');
-    error.status = response.status;
-    error.details = body?.details;
-    throw error;
-  }
-  return body;
-}
-
-function message(text, error = false, output = document.querySelector('[data-message]')) {
-  if (!output) return;
-  output.textContent = text;
-  output.classList.toggle('error', error);
-  output.focus();
-}
-
-function errorText(error) {
-  return `${error.message}${error.details ? `: ${error.details.join('; ')}` : ''}`;
-}
 
 function lines(value) {
   return value
@@ -236,6 +202,7 @@ async function initAuthForm(form) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(form));
+    if (!data.code) delete data.code;
     try {
       const result = await request(form.dataset.endpoint, {
         method: 'POST',
@@ -245,11 +212,21 @@ async function initAuthForm(form) {
         message(`${result.message}${result.recoveryConfigured ? '' : ' Email delivery is not configured.'}`);
       } else if (form.dataset.endpoint === '/api/auth/reset-password') {
         message(result.message);
+      } else if (form.dataset.endpoint === '/api/auth/verify-email') {
+        form.hidden = true;
+        message(result.message);
       } else {
         window.location.assign('dashboard.html');
       }
     } catch (error) {
       message(error.message, true);
+      const codeField = form.querySelector('[data-code-field]');
+      if (error.twoFactorRequired && codeField) {
+        codeField.hidden = false;
+        form.elements.code.required = true;
+        form.elements.code.value = '';
+        form.elements.code.focus();
+      }
     }
   });
 }
@@ -330,6 +307,16 @@ async function initEditor(form) {
   const consent = submitSection.querySelector('[name="consent"]');
   const snapshot = () => JSON.stringify(profileFromForm(form, preserved));
   let savedSnapshot;
+  let tools;
+
+  const fill = (profile) => {
+    preserved = unmanagedFields(profile);
+    populateEditor(form, profile);
+    const kept = Object.keys(preserved);
+    const note = document.querySelector('[data-unmanaged]');
+    note.hidden = kept.length === 0;
+    note.textContent = `This profile also has settings this editor does not show (${kept.join(', ')}). They are kept unchanged.`;
+  };
 
   for (const group of form.querySelectorAll('[data-repeat]')) renumberEntries(group);
   form.addEventListener('click', (event) => {
@@ -371,21 +358,23 @@ async function initEditor(form) {
     const current = profiles.find((profile) => String(profile.id) === String(id));
     if (!current) throw new Error('Profile not found');
     showStatus(current);
+    tools?.showVersions(id);
     return current;
   };
 
   try {
+    const user = await request('/api/me');
+    tools = initEditorTools(form, {
+      user,
+      hasUnsavedChanges: () => snapshot() !== savedSnapshot,
+      // An earlier version only fills in the form. It is saved, previewed and
+      // submitted like any other edit, and the profile keeps its address.
+      restore: (profile) => fill({ ...profile, slug: form.elements.slug.value }),
+    });
     if (id) {
       const current = await refreshStatus();
-      preserved = unmanagedFields(current.draft);
-      populateEditor(form, current.draft || {});
-      const kept = Object.keys(preserved);
-      const note = document.querySelector('[data-unmanaged]');
-      note.hidden = kept.length === 0;
-      note.textContent = `This profile also has settings this editor does not show (${kept.join(', ')}). They are kept unchanged.`;
+      fill(current.draft || {});
       submitSection.hidden = false;
-    } else {
-      await request('/api/me');
     }
   } catch (error) {
     if (error.status === 401) {
@@ -396,7 +385,7 @@ async function initEditor(form) {
   }
   savedSnapshot = snapshot();
   window.addEventListener('beforeunload', (event) => {
-    if (snapshot() === savedSnapshot) return;
+    if (snapshot() === savedSnapshot && !tools?.hasUnsavedAnswer()) return;
     event.preventDefault();
     event.returnValue = '';
   });
@@ -627,6 +616,8 @@ async function initModerator(container) {
     }
   };
   await load();
+  initReports(document.querySelector('[data-reports]'));
+  initHandovers(document.querySelector('[data-handovers]'));
 }
 
 const ACTION_TEXT = {
@@ -635,11 +626,29 @@ const ACTION_TEXT = {
   'profile.submitted': 'Submitted for review',
   'profile.approved': 'Approved',
   'profile.rejected': 'Changes requested',
-  'profile.unpublished': 'Unpublished by owner',
-  'profile.deleted': 'Profile deleted by owner',
+  'profile.unpublished': 'Unpublished',
+  'profile.deleted': 'Profile deleted',
   'profile.imported_unowned': 'Imported without an owner',
   'account.password_changed': 'Password changed',
   'account.deleted': 'Account deleted by owner',
+  'account.email_verified': 'Email address confirmed',
+  'account.two_factor_enabled': 'Two-step sign-in turned on',
+  'account.two_factor_disabled': 'Two-step sign-in turned off',
+  'account.two_factor_reset_by_operator': 'Two-step sign-in reset by the site operator',
+  'account.recovery_code_used': 'Signed in with a recovery code',
+  'media.uploaded': 'Photo uploaded',
+  'media.deleted': 'Photo deleted',
+  'report.received': 'Report received',
+  'report.dismissed': 'Report dismissed',
+  'profile.taken_down': 'Unpublished by a moderator after a report',
+  'legacy_contact.named': 'Legacy contact named',
+  'legacy_contact.removed': 'Legacy contact removed',
+  'legacy_contact.accepted': 'Legacy contact accepted',
+  'legacy_contact.stepped_down': 'Legacy contact stepped down',
+  'legacy_contact.handover_requested': 'Legacy handover requested',
+  'legacy_contact.request_declined': 'Legacy handover declined by owner',
+  'legacy_contact.handover_approved': 'Legacy handover approved',
+  'legacy_contact.handover_refused': 'Legacy handover refused',
 };
 
 function auditProfileCell(event) {
@@ -669,8 +678,9 @@ function auditDetails(details) {
   for (const [key, value] of Object.entries(details)) {
     if (key === 'profileId') continue;
     if (key === 'revisionId') parts.push(`Revision ${value}`);
-    else if (key === 'wasPublished') parts.push(value ? 'Was published' : 'Was never published');
+    else if (key === 'wasPublished') parts.push(value ? 'Was public when deleted' : 'Was not public when deleted');
     else if (key === 'profilesDeleted') parts.push(`${value} profile${value === 1 ? '' : 's'} deleted`);
+    else if (key === 'legacyContactId') parts.push('By the owner’s legacy contact');
     else if (key === 'provenance') parts.push(`Provenance: ${value}`);
     else parts.push(`${key}: ${JSON.stringify(value)}`);
   }
@@ -746,6 +756,7 @@ async function initAccount(page) {
       deleteForm.hidden = true;
       page.querySelector('[data-moderator-note]').hidden = false;
     }
+    initAccountFeatures(page, user);
   } catch (error) {
     if (error.status === 401) {
       window.location.assign('login.html');
@@ -766,7 +777,6 @@ async function initAccount(page) {
         }),
       });
       passwordForm.reset();
-      csrfToken = undefined;
       message(result.message, false, output);
     } catch (error) {
       message(errorText(error), true, output);
@@ -804,7 +814,7 @@ async function initAccount(page) {
 
 const authForm = document.querySelector('[data-auth-form]');
 if (authForm) {
-  if (authForm.dataset.endpoint === '/api/auth/reset-password') {
+  if (authForm.elements.token) {
     authForm.elements.token.value = new URLSearchParams(window.location.search).get('token') || '';
   }
   initAuthForm(authForm);

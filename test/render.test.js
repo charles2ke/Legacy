@@ -5,6 +5,7 @@ import {
   collapseUnchanged,
   diffLines,
   diffProfiles,
+  keepsakePageUrl,
   profileDataUrl,
   profilePageUrl,
   profileUrls,
@@ -305,4 +306,9 @@ test('every outside address in a profile is listed for review', () => {
     ],
   );
   assert.deepEqual(profileUrls(null), []);
+});
+
+test('a keepsake address is built only for a usable profile address', () => {
+  assert.equal(keepsakePageUrl('river-song'), 'keepsake.html?slug=river-song');
+  assert.equal(keepsakePageUrl('../secret'), null);
 });

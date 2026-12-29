@@ -3,8 +3,8 @@
 // scripts are never executed.
 
 import { validateProfile } from './profile-schema.js';
-import { el, renderProfileParts } from './profile-view.js';
-import { profileDataUrl, profilePageUrl, queryProfiles } from './render.js';
+import { el, renderKeepsakeParts, renderProfileParts } from './profile-view.js';
+import { keepsakePageUrl, profileDataUrl, profilePageUrl, queryProfiles } from './render.js';
 
 const FILTER_KEYS = ['q', 'fictional', 'hasWork'];
 
@@ -147,9 +147,27 @@ function renderProfile(container, profile) {
   const back = el('p', null, 'back-link');
   const backLink = el('a', '← All profiles');
   backLink.href = 'profiles.html';
-  back.append(backLink);
+  const keepsakeLink = el('a', 'Printable keepsake');
+  keepsakeLink.href = keepsakePageUrl(profile.slug);
+  back.append(backLink, ' · ', keepsakeLink);
   container.replaceChildren(...stagger([...renderProfileParts(profile), back]));
   document.title = `${profile.name} — Legacy`;
+  if (!isStaticSite) {
+    import('./report.js').then(({ reportForm }) => container.after(reportForm(profile.slug)));
+  }
+}
+
+function renderKeepsake(container, profile) {
+  const print = el('button', 'Print or save as PDF', 'button');
+  print.type = 'button';
+  print.addEventListener('click', () => window.print());
+  const back = el('a', 'Back to the profile');
+  back.href = profilePageUrl(profile.slug);
+  const controls = el('div', null, 'actions no-print');
+  controls.append(print, back);
+  const hint = el('p', 'To keep a file, choose “Save as PDF” as the printer.', 'status no-print');
+  container.replaceChildren(controls, hint, ...renderKeepsakeParts(profile, document.baseURI));
+  document.title = `${profile.name} — Legacy keepsake`;
 }
 
 async function initListPage(container) {
@@ -162,7 +180,7 @@ async function initListPage(container) {
   }
 }
 
-async function initProfilePage(container) {
+async function initProfilePage(container, render) {
   const slug = new URLSearchParams(window.location.search).get('slug');
   const url = profileDataUrl(slug, document.baseURI);
   if (!url) {
@@ -176,7 +194,7 @@ async function initProfilePage(container) {
       setStatus(container, 'This profile could not be displayed because its file is not valid.');
       return;
     }
-    renderProfile(container, profile);
+    render(container, profile);
   } catch {
     setStatus(container, 'This profile could not be found.');
   }
@@ -189,7 +207,10 @@ const listContainer = document.querySelector('[data-profile-list]');
 if (listContainer) initListPage(listContainer);
 
 const profileContainer = document.querySelector('[data-profile-view]');
-if (profileContainer) initProfilePage(profileContainer);
+if (profileContainer) initProfilePage(profileContainer, renderProfile);
+
+const keepsakeContainer = document.querySelector('[data-keepsake]');
+if (keepsakeContainer) initProfilePage(keepsakeContainer, renderKeepsake);
 
 const removalContact = document.querySelector('[data-removal-contact]');
 if (removalContact) {

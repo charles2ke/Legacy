@@ -5,6 +5,14 @@
     <main id="main" class="wrap"><h1>Guided profile editor</h1><p>Drafts are private. Every change to an approved profile requires a new moderator review; the previously approved revision remains public until you unpublish it.</p>
       <section class="card editor-status" data-editor-status hidden aria-labelledby="status-heading"><h2 id="status-heading">Status</h2><p data-status-text></p><p data-status-public hidden><a href="profiles.html">View the published version</a></p><p data-status-feedback hidden></p></section>
       <p class="note" data-unmanaged hidden></p>
+      <section class="card" data-prompts hidden aria-labelledby="prompts-heading"><h2 id="prompts-heading">Writing prompts</h2>
+        <div data-prompts-off><p>Not sure what to write? Turn on a new question each week. Answers go into your private draft.</p><p><button type="button" data-prompts-enable>Turn on writing prompts</button></p></div>
+        <div data-prompts-on><p class="lede" id="prompt-question" data-prompt-question></p>
+          <label for="promptAnswer">Your answer</label><textarea id="promptAnswer" aria-describedby="prompt-question"></textarea>
+          <label for="promptTarget">Where it goes</label><select id="promptTarget"><option value="story">Story</option><option value="autobiography">Longer autobiography</option></select>
+          <div class="actions"><button type="button" data-prompt-add>Add to my draft</button><button type="button" data-prompt-next>Another question</button><button type="button" data-prompts-disable>Turn off writing prompts</button></div></div>
+        <p tabindex="-1" role="alert" data-prompt-message></p>
+      </section>
       <form data-editor>
         <fieldset><legend>Public identity</legend>
           <label for="slug">Profile address</label><input id="slug" name="slug" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxlength="60" required aria-describedby="slug-hint" /><small id="slug-hint" data-slug-hint>Lowercase letters, numbers and single hyphens.</small>
@@ -28,14 +36,19 @@
         <fieldset data-repeat="family" data-max="20" data-noun="family member"><legend>Family (optional)</legend><p>Include another person only with permission. Do not include private or sensitive details. Up to 20.</p>
           <div data-entries></div><p class="status" data-limit aria-live="polite"></p><button type="button" data-add>Add a family member</button>
         </fieldset>
-        <fieldset><legend>Optional image link</legend><p>Legacy does not upload or fetch files server-side. Link only to an image you have permission to publish.</p>
-          <label for="imageSrc">Image URL (http or https)</label><input id="imageSrc" name="imageSrc" type="url" maxlength="500" />
+        <fieldset><legend>Image (optional)</legend><p>Use only an image you have permission to publish. Choosing one changes this draft; nothing is public until a moderator approves it.</p>
+          <label for="photoFile">Upload a photo (JPEG, PNG or WebP, up to 5 MB)</label><input id="photoFile" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-hint" /><small id="photo-hint">Location and camera details stored inside the file are removed.</small>
+          <p><button type="button" data-upload>Upload and use this photo</button></p>
+          <p tabindex="-1" role="alert" data-photo-message></p>
+          <div data-photos></div>
+          <label for="imageSrc">Image address (filled in by an upload, or an http or https link)</label><input id="imageSrc" name="imageSrc" maxlength="500" />
           <label for="imageAlt">Image description</label><input id="imageAlt" name="imageAlt" maxlength="300" />
         </fieldset>
         <div class="actions"><button class="button" type="submit">Save private draft</button><button type="button" data-preview>Preview profile</button></div>
       </form>
       <section aria-labelledby="preview-heading"><h2 id="preview-heading">Preview</h2><div data-profile-preview tabindex="-1"><p>Use “Preview profile” to check your draft for problems and see it the way readers will.</p></div></section>
       <section data-submit-review hidden aria-labelledby="submit-heading"><h2 id="submit-heading">Submit for review</h2><p>Any unsaved changes are saved first. A moderator then reviews exactly that version.</p><label><input name="consent" type="checkbox" /> I explicitly consent to publishing this profile publicly if a moderator approves it.</label><p><button class="button" type="button">Submit for moderator review</button></p></section>
+      <section data-versions hidden aria-labelledby="versions-heading"><h2 id="versions-heading">Earlier versions</h2><p>Every saved version of this profile, newest first. Only you can see them here. Loading one fills in the form above; nothing is saved or published until you do that yourself.</p><p tabindex="-1" role="alert" data-version-message></p><div data-version-list></div></section>
       <p tabindex="-1" role="alert" data-message></p>
       <template data-template="work"><fieldset class="entry"><legend data-entry-legend></legend>
         <label data-for="title">Title</label><input data-field="title" maxlength="120" />

@@ -40,6 +40,11 @@ export function profilePageUrl(slug) {
   return `profile.html?slug=${encodeURIComponent(slug)}`;
 }
 
+/** Link to the printable version of a profile. */
+export function keepsakePageUrl(slug) {
+  return profilePageUrl(slug)?.replace('profile.html', 'keepsake.html') ?? null;
+}
+
 /** Drops work entries whose URL uses a scheme we do not allow. */
 export function safeWork(work) {
   if (!Array.isArray(work)) return [];

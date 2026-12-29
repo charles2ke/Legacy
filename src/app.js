@@ -1055,9 +1055,10 @@ export async function createApp({ config, database, mailer, logger = console, au
   app.get('/api/profiles/id/:value', (req, res, next) => publicProfile(req, res, next, true));
   app.get('/api/profiles/:value', (req, res, next) => publicProfile(req, res, next, false));
 
+  // One page is up to about 12 requests, because its scripts are separate files.
   const pageLimiter = rateLimit({
     windowMs: 60 * 1000,
-    limit: 300,
+    limit: 600,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
   });

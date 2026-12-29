@@ -134,6 +134,19 @@ try {
   );
   await shot('pages-profile');
 
+  // The keepsake writes out every section, with addresses as text instead of links.
+  await page.getByRole('link', { name: 'Printable keepsake' }).click();
+  const keepsake = page.locator('[data-keepsake]');
+  await keepsake.getByRole('heading', { level: 1, name: 'River Okonkwo (fictional example)' }).waitFor();
+  assert.equal(await keepsake.locator('h2').count(), 8);
+  assert.equal(await keepsake.getByRole('link').count(), 1, 'only the way back is a link');
+  assert.ok((await keepsake.textContent()).includes(`(${baseUrl}profile.html?slug=example-ada-okonkwo)`));
+  await shot('pages-keepsake');
+  await page.pdf({ path: 'test-results/pages-keepsake.pdf', preferCSSPageSize: true });
+  await page.getByRole('link', { name: 'Back to the profile' }).click();
+  await page.getByRole('heading', { level: 1, name: 'River Okonkwo (fictional example)' }).waitFor();
+  assert.equal(await page.getByText('Report this profile').count(), 0, 'reports need the server');
+
   // The example family's pages link to each other.
   await page.getByRole('link', { name: 'Ada Okonkwo (fictional)', exact: true }).click();
   await page.getByRole('heading', { level: 1, name: 'Ada Okonkwo (fictional example)' }).waitFor();
