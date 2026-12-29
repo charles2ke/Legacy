@@ -168,6 +168,7 @@ function ownContact({ contact, verified, waitingDays }, run) {
     return [form];
   }
   const nodes = [el('p', `${contact.email} ${CONTACT_STATUS[contact.status]}.`)];
+  const actions = el('div', null, 'actions');
   if (contact.status === 'requested') {
     nodes.push(
       el(
@@ -175,17 +176,20 @@ function ownContact({ contact, verified, waitingDays }, run) {
         `Their reason: ${contact.requestReason} — A moderator can approve this from ${dateText(contact.readyAt)}, ${waitingDays} days after they asked. Decline it if you are still here.`,
         'note',
       ),
+    );
+    actions.append(
       button('Decline this request', 'button', () =>
         run(() => send('/api/me/legacy-contact/decline-request', 'POST'), 'Request declined.'),
       ),
     );
   }
-  nodes.push(
+  actions.append(
     button('Remove legacy contact', null, () => {
       if (!window.confirm(`Remove ${contact.email} as your legacy contact?`)) return;
       run(() => send('/api/me/legacy-contact', 'DELETE'), 'Legacy contact removed.');
     }),
   );
+  nodes.push(actions);
   return nodes;
 }
 

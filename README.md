@@ -17,6 +17,19 @@ material.
   shows whether it is a private draft, waiting for review, published, or sent
   back with feedback. Submitting saves unsaved changes first. Fields the editor
   does not show, such as `visibility`, are kept unchanged.
+- **Photo upload.** Owners upload a JPEG, PNG or WebP photo (up to 5 MB, 50 per
+  account) from the editor. The server re-encodes it, which removes embedded
+  location and camera details. A photo is public only while an approved profile
+  shows it.
+- **Writing prompts.** Off until the owner turns them on. The editor then shows
+  a new question each week and adds the answer to the draft form. Nothing is
+  saved, submitted or published by answering, and prompts are not emailed.
+- **Earlier versions.** Owners can view every saved version of a profile and
+  load one back into the editor.
+- **Printable keepsake.** Every public profile has a print layout with all its
+  sections, its picture, and links written out as text. The reader saves it as a
+  PDF from the browser's print dialog. A picture hosted on another site is
+  described with its address instead of being loaded.
 - **Moderator review.** Each queued profile shows what changed since its
   published version and lists every outside address it points to. Its preview
   loads outside images only on request. A decision applies only to the revision
@@ -24,11 +37,18 @@ material.
   decision is refused and the moderator reloads. When SMTP is configured, the
   owner is emailed each decision with a link to the profile or their dashboard,
   but never the feedback, which they read after signing in.
+- **Reports.** Readers can report a public profile. Moderators see reports in a
+  queue and can unpublish the profile with an explanation to its owner.
 - **Audit log.** Moderators can page through profile and account events on
   `audit.html`. Private drafts appear by number, without their address.
 - **Account self-service.** On `account.html` owners can:
   - change their password, which signs out their other sessions and cancels
     unused reset links;
+  - confirm their email address;
+  - turn on two-step sign-in with an authenticator app and recovery codes;
+  - name a legacy contact, who can ask to look after their profiles. After 30
+    days without an objection and a moderator's approval, the contact can
+    unpublish or delete the profiles. They can never read drafts or publish;
   - download a JSON export of their data;
   - delete their account and every profile they own.
 - **Public directory.** Search covers the name, introduction, story,
@@ -43,21 +63,24 @@ material.
 ## Architecture
 
 - Node.js 24 and Express serve the site and JSON API.
-- SQLite stores accounts, sessions, drafts, approved revisions, private
-  feedback, recovery tokens and a minimal audit trail.
+- SQLite stores accounts, sessions, drafts, approved revisions, photos, private
+  feedback, reports, recovery tokens and a minimal audit trail.
 - `express-session` uses an application SQLite store. Cookies are HTTP-only,
   SameSite=Lax, and Secure in production.
 - Argon2id hashes passwords. `csrf-sync` protects state-changing API requests.
 - `express-rate-limit` allows 300 API requests a minute per IP address, with
-  stricter limits on sign-up, sign-in, recovery, password change, account
-  deletion and export routes.
+  stricter limits on sign-up, sign-in, recovery, two-step sign-in, legacy
+  contact, report, password change, account deletion and export routes. Pages,
+  scripts and photos have their own limit of 600 a minute.
+- `sharp` decodes and re-encodes uploaded photos.
 - `assets/js/profile-schema.js` remains the shared profile validator used by
   the browser-era JSON checks and the backend.
-- Nodemailer sends password reset links and moderation decision emails only
-  when SMTP is configured. Email is sent after the reply, so a slow mail server
+- Nodemailer sends password reset and email confirmation links, moderation
+  decision emails and legacy contact notices only when SMTP is configured. Email is sent after the reply, so a slow mail server
   never delays a request, and a send is abandoned after 30 seconds.
 
-The application does not upload files or fetch submitted URLs server-side.
+The application accepts only photo uploads and does not fetch submitted URLs
+server-side.
 Profile content is rendered as text, and links are restricted to validated
 schemes.
 
@@ -108,6 +131,10 @@ npm test              # run all Node tests
 npm run validate      # validate retained JSON archive files
 npm run build         # validation and production source checks
 npm run test:e2e      # browser lifecycle test (requires its documented env)
+npm run test:e2e:enhancements # browser test of photos, prompts, keepsake, reports and accounts
+npm run backup        # write a verified copy of the live database
+npm run deploy:check  # check a running deployment and its mail server
+npm run two-factor:reset -- owner@example.org # for an owner who lost their device
 npm run build:pages   # build the read-only GitHub Pages copy into _site/
 npm run test:e2e:pages # browser check of that copy, served under /legacy/
 npm audit --omit=dev  # check runtime dependencies
@@ -115,37 +142,29 @@ npm audit --omit=dev  # check runtime dependencies
 
 ## Validation status
 
-On 2026-11-29 this version was checked locally on Node.js 26.13.0 and Node.js
-24.22.3 (CI uses Node.js 24) with:
+On 2026-12-29 this version was checked locally on Node.js 24.22.1 with:
 
 - `npm run build`: profile validation and source checks passed.
-- `npm test`: all 120 tests passed.
-- `npm audit --omit=dev`: 0 known runtime vulnerabilities.
-- a migration smoke test (applied twice to a new database) and a JSON import
-  smoke test passed; the imported profile remained unowned and unpublished.
-- `npm run test:e2e` passed in Chromium three times in a row on Node.js 26 and
-  once on Node.js 24, each on a new database. It covers:
-  - editing with repeatable entries, then previewing (including the preview
-    clearing after a later edit) and submitting;
-  - a decision refused because the owner changed the profile meanwhile, then
-    approval;
-  - directory search and the public profile;
-  - reviewing changes and sending them back with feedback;
-  - the audit log;
-  - data export, password change and account deletion.
+- `npm test`: all 142 tests passed.
+- `npm run test:e2e`, `npm run test:e2e:enhancements` and
+  `npm run test:e2e:pages` passed in Chromium.
+- a deployment rehearsal on one machine, in production mode behind nginx with
+  HTTPS from a throwaway certificate authority and an authenticated local mail
+  server. The emailed reset link worked, the approval email arrived, and
+  `npm run deploy:check` passed. A backup taken while the server was running was
+  restored into a new instance, where sign-in, the public profile and its photo
+  worked.
 
-  The test saves nine screenshots.
-- `npm run test:e2e:pages`: the read-only GitHub Pages copy, including
-  directory search, passed in Chromium.
-- a manual check ran the application against a local SMTP test server that
-  delivers nothing. The emailed reset link worked, and both decision emails
-  arrived without the feedback. With a mail server that never answers,
-  recovery still replied at once, and on `SIGTERM` the server gave up on the
-  email after 30 seconds and exited cleanly.
+`npm audit --omit=dev` reports one high-severity entry: `tar` 7, used by
+`sqlite3` and `node-gyp` when the native module is installed. No fixed 7.x
+release exists, and forcing `tar` 8 breaks building `sqlite3` from source. The
+running application does not use it, but the audit step in CI fails until
+`sqlite3` updates.
 
-These results do not verify delivery through a real email provider, production
-TLS, persistent hosting, backups, monitoring or a real private removal contact.
-Those remain unconfigured deployment responsibilities.
+These results do not verify delivery through a real email provider, a publicly
+trusted certificate, persistent hosting, monitoring or a real private removal
+contact. Those remain unconfigured deployment responsibilities. Follow the
+checklist in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#go-live-checklist).
 
 ## Configuration
 
@@ -159,7 +178,7 @@ See `.env.example`.
   absent, the UI clearly says the private route is unconfigured.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`,
   `SMTP_FROM`: configure all required SMTP fields together. They enable reset
-  links and moderation decision emails.
+  links, email confirmation, decision emails and legacy contacts.
 - `DEV_RECOVERY_LOG`: local development only.
 
 No email provider, hosting provider, contact address, or production deployment

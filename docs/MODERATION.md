@@ -58,6 +58,32 @@ profile but never includes the feedback or which moderator decided. A failed
 email is logged and does not change the decision. Without SMTP, owners see
 decisions only on their dashboard.
 
+## Reports
+
+Readers can report a public profile without an account. The **Reports** section
+of the review page shows the reason, details, optional reply address and the
+published version. You can:
+
+- **Dismiss report**: nothing changes for the owner.
+- **Unpublish profile**: takes the profile down at once, cancels any newer
+  version awaiting review and withdraws the recorded consent. An explanation is
+  required. The owner reads it on their dashboard and must submit again to
+  republish. All reports about that profile are then closed.
+
+A resolved report is deleted. The audit log keeps that it was received and how
+it ended, without the reporter's details or text.
+
+## Legacy handovers
+
+A named legacy contact can ask to look after an owner's profiles. Approval is
+possible only after the owner has had 30 days to decline. Before approving, check
+the claim outside this site, for example against a public death notice, and try
+to reach the owner. Do not collect sensitive documents through this site. Your
+note is required and the contact can read it.
+
+Approval lets the contact unpublish or delete profiles, never read drafts or
+publish. Deleting cannot be undone.
+
 ## Audit log
 
 The audit log is moderator-only. It is the **Audit log** page (`audit.html`),
@@ -68,7 +94,8 @@ such as a revision number. A profile's address is shown while it is awaiting
 review or rejected, and once it has been published; otherwise the profile
 appears by number. Audit events are intentionally minimal and contain no
 profile text or email addresses. When a profile is deleted, its events go with
-it, and a single "Profile deleted by owner" event remains.
+it, including report and takedown events, and a single "Profile deleted" event
+remains.
 
 ## Moderator accounts
 

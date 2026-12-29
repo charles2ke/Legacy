@@ -7,7 +7,8 @@ const config = loadConfig();
 const database = await openDatabase(config.databasePath);
 const mailer = createMailer(config);
 const app = await createApp({ config, database, mailer });
-const server = app.listen(config.port, () => {
+const server = app.listen(config.port, (error) => {
+  if (error) throw error;
   console.log(`Legacy is listening at ${config.appBaseUrl}`);
   if (!mailer.configured) console.warn('Password recovery delivery is not configured');
 });
