@@ -90,16 +90,19 @@ async function createModerator(database, email = 'moderator@example.test') {
 }
 
 test('health endpoint reports database readiness without exposing errors', async (t) => {
-  const { app, database } = await fixture(t);
+  const { app, database, errors } = await fixture(t);
   await supertest(app).get('/healthz').expect(200, { status: 'ok' });
+  assert.deepEqual(errors, []);
 
   const originalGet = database.get;
+  const failure = new Error('database connection details');
   database.get = async () => {
-    throw new Error('database connection details');
+    throw failure;
   };
   try {
     const response = await supertest(app).get('/healthz').expect(503, { status: 'unavailable' });
     assert.doesNotMatch(JSON.stringify(response.body), /database connection details/);
+    assert.deepEqual(errors, [['Database readiness check failed', failure]]);
   } finally {
     database.get = originalGet;
   }

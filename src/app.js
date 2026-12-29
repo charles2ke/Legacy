@@ -164,7 +164,8 @@ export async function createApp({ config, database, mailer, logger = console, au
     try {
       await database.get('SELECT 1');
       res.json({ status: 'ok' });
-    } catch {
+    } catch (error) {
+      logger.error('Database readiness check failed', error);
       res.status(503).json({ status: 'unavailable' });
     }
   });
