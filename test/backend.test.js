@@ -108,6 +108,17 @@ test('health endpoint reports database readiness without exposing errors', async
   }
 });
 
+test('health endpoint reports unavailable when the users table cannot be read', async (t) => {
+  const { app, database, errors } = await fixture(t);
+  await supertest(app).get('/healthz').expect(200, { status: 'ok' });
+
+  await database.exec('DROP TABLE users');
+  await supertest(app).get('/healthz').expect(503, { status: 'unavailable' });
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0][0], 'Database readiness check failed');
+  assert.match(errors[0][1].message, /no such table: users/);
+});
+
 function login(agent, email) {
   return mutate(agent, 'post', '/api/auth/login', { email, password });
 }

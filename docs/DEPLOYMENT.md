@@ -37,8 +37,8 @@ next deployment, but earlier copies, forks and Git history may persist.
 ## Production requirements
 
 - Node.js 24 or later
-- `GET /healthz` for a readiness probe; it returns `200` when SQLite responds
-  and a generic `503` otherwise
+- `GET /healthz` for a readiness probe; it returns `200` when the users table
+  can be read and a generic `503` otherwise
 - an HTTPS reverse proxy or platform ingress
 - a persistent, access-controlled volume for `DATABASE_PATH`
 - durable encrypted database backups
