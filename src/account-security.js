@@ -177,9 +177,13 @@ export function registerAccountSecurity(app, { database, config, mailer, require
       const recoveryCodes = Array.from({ length: RECOVERY_CODE_COUNT }, () => base32Encode(randomBytes(10)));
       const enabled = await database.transaction(async (transaction) => {
         if (!(await stillSignedIn(transaction, req, config.sessionSecret))) return false;
-        const row = await transaction.get('SELECT secret FROM two_factor WHERE user_id = ? AND enabled_at IS NULL', [
-          req.user.id,
-        ]);
+        const row = await transaction.get(
+          `SELECT t.secret, v.verified_at FROM two_factor t
+             LEFT JOIN email_verifications v ON v.user_id = t.user_id
+            WHERE t.user_id = ? AND t.enabled_at IS NULL`,
+          [req.user.id],
+        );
+        if (row && !row.verified_at) return 'unverified';
         const step = row ? matchingStep(row.secret, normalizeCode(req.body?.code)) : null;
         if (step === null) return false;
         await transaction.run(
@@ -196,6 +200,9 @@ export function registerAccountSecurity(app, { database, config, mailer, require
         await audit(transaction, req.user.id, null, 'account.two_factor_enabled');
         return true;
       });
+      if (enabled === 'unverified') {
+        return jsonError(res, 403, 'Verify your email address on your account page first');
+      }
       if (!enabled) return jsonError(res, 400, 'That code is wrong; check the time on your phone and try the next code');
       res.set('Cache-Control', 'no-store');
       res.json({ recoveryCodes: recoveryCodes.map((code) => code.match(/.{4}/g).join('-')) });
