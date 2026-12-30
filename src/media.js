@@ -152,6 +152,7 @@ export function registerMedia(app, { database, config, requireUser, viewer, page
   app.delete('/api/me/media/:id', requireUser, async (req, res, next) => {
     try {
       const outcome = await database.transaction(async (transaction) => {
+        if (!(await stillSignedIn(transaction, req, config.sessionSecret))) return 'signed-out';
         const row = await transaction.get('SELECT id FROM media WHERE id = ? AND owner_user_id = ?', [
           req.params.id,
           req.user.id,
@@ -167,6 +168,7 @@ export function registerMedia(app, { database, config, requireUser, viewer, page
         await audit(transaction, req.user.id, null, 'media.deleted');
         return 'deleted';
       });
+      if (outcome === 'signed-out') return jsonError(res, 401, 'Authentication required');
       if (outcome === 'missing') return jsonError(res, 404, 'Photo not found');
       if (outcome === 'used') {
         return jsonError(res, 409, 'This photo is used by a draft or published profile; remove it there first');
