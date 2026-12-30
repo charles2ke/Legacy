@@ -369,11 +369,16 @@ export async function createApp({ config, database, mailer, logger = console, au
     try {
       const promptsEnabled = req.body?.promptsEnabled;
       if (typeof promptsEnabled !== 'boolean') return jsonError(res, 400, 'promptsEnabled must be true or false');
-      await database.run(
-        `INSERT INTO user_settings (user_id, prompts_enabled) VALUES (?, ?)
-         ON CONFLICT (user_id) DO UPDATE SET prompts_enabled = excluded.prompts_enabled`,
-        [req.user.id, promptsEnabled ? 1 : 0],
-      );
+      const saved = await database.transaction(async (transaction) => {
+        if (!(await stillSignedIn(transaction, req, config.sessionSecret))) return false;
+        await transaction.run(
+          `INSERT INTO user_settings (user_id, prompts_enabled) VALUES (?, ?)
+           ON CONFLICT (user_id) DO UPDATE SET prompts_enabled = excluded.prompts_enabled`,
+          [req.user.id, promptsEnabled ? 1 : 0],
+        );
+        return true;
+      });
+      if (!saved) return jsonError(res, 401, 'Authentication required');
       res.json({ promptsEnabled });
     } catch (error) {
       next(error);
