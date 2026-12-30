@@ -1,5 +1,7 @@
 # Legacy
 
+[![Sponsor](https://img.shields.io/badge/Sponsor-charles2ke-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/charles2ke)
+
 Legacy is a runnable, moderated digital legacy platform. People create private
 accounts and drafts, explicitly consent to publication, and submit profiles for
 moderator review. Only an approved revision can appear in the public directory.
