@@ -213,13 +213,22 @@ async function initAuthForm(form) {
       } else if (form.dataset.endpoint === '/api/auth/reset-password') {
         message(result.message);
       } else if (form.dataset.endpoint === '/api/auth/verify-email') {
+        form.elements.token.value = '';
+        window.history.replaceState(null, '', 'verify.html');
         form.hidden = true;
         message(result.message);
       } else {
         window.location.assign('dashboard.html');
       }
     } catch (error) {
-      message(error.message, true);
+      message(
+        form.dataset.endpoint === '/api/auth/verify-email' && error.status === 401
+          ? 'Sign in to the account for this email address, then reopen the link in your email.'
+          : form.dataset.endpoint === '/api/auth/verify-email' && error.status === 400
+            ? `${error.message}. Make sure you are signed in to the account for this email address.`
+            : error.message,
+        true,
+      );
       const codeField = form.querySelector('[data-code-field]');
       if (error.twoFactorRequired && codeField) {
         codeField.hidden = false;

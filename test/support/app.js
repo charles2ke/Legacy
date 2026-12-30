@@ -15,7 +15,7 @@ export const baseProfile = (slug = 'river-song', name = 'River Song') => ({
   carryForward: 'Keep helping.',
 });
 
-export async function fixture(t, { recoveryConfigured = false, apiLimit = 10_000 } = {}) {
+export async function fixture(t, { recoveryConfigured = false, apiLimit = 10_000, authLimit = 1000 } = {}) {
   const database = await openDatabase(':memory:');
   let app;
   // Email is sent after the response, so let it finish before the database closes.
@@ -53,7 +53,7 @@ export async function fixture(t, { recoveryConfigured = false, apiLimit = 10_000
     database,
     mailer,
     logger: { error: (...details) => errors.push(details), info() {} },
-    authLimit: 1000,
+    authLimit,
     apiLimit,
   });
   const settle = () => app.locals.drainBackgroundWork();

@@ -21,10 +21,11 @@ import {
   parseContent,
   sessionAuthHash,
   sha256,
+  stillSignedIn,
   validEmail,
 } from './helpers.js';
 import { registerLegacyContacts } from './legacy-contacts.js';
-import { ownsReferencedMedia, registerMedia, removeProfile } from './media.js';
+import { normalizeReferencedMedia, ownsReferencedMedia, registerMedia, removeProfile } from './media.js';
 import { registerReports } from './reports.js';
 import { SqliteSessionStore } from './session-store.js';
 
@@ -36,7 +37,8 @@ function validPassword(password) {
   return typeof password === 'string' && password.length >= 12 && password.length <= 200;
 }
 
-function parseProfile(value) {
+function parseProfile(value, baseUrl) {
+  if (baseUrl) normalizeReferencedMedia(value, baseUrl);
   const validation = validateProfile(value);
   return validation.valid ? { profile: value } : { errors: validation.errors };
 }
@@ -169,13 +171,21 @@ export async function createApp({ config, database, mailer, logger = console, au
     legacyHeaders: false,
     message: { error: 'Too many attempts; try again later' },
   });
+  const accountLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: authLimit,
+    keyGenerator: (req) => String(req.user.id),
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many account-management attempts; try again later' },
+  });
 
   const { sendVerification } = registerAccountSecurity(app, {
     database,
     config,
     mailer,
     requireUser,
-    authLimiter,
+    accountLimiter,
     afterReply,
   });
 
@@ -370,7 +380,7 @@ export async function createApp({ config, database, mailer, logger = console, au
     }
   });
 
-  app.post('/api/me/password', requireUser, authLimiter, async (req, res, next) => {
+  app.post('/api/me/password', requireUser, accountLimiter, async (req, res, next) => {
     try {
       const currentPassword = req.body?.currentPassword;
       const newPassword = req.body?.newPassword;
@@ -556,7 +566,7 @@ export async function createApp({ config, database, mailer, logger = console, au
     }
   });
 
-  app.delete('/api/me', requireUser, authLimiter, async (req, res, next) => {
+  app.delete('/api/me', requireUser, accountLimiter, async (req, res, next) => {
     try {
       if (req.body?.confirm !== true) return jsonError(res, 400, 'Confirm that you want to delete your account');
       const user = await database.get('SELECT id, role, password_hash FROM users WHERE id = ?', [
@@ -634,7 +644,7 @@ export async function createApp({ config, database, mailer, logger = console, au
 
   app.post('/api/me/profiles', requireUser, async (req, res, next) => {
     try {
-      const parsed = parseProfile(req.body.profile);
+      const parsed = parseProfile(req.body.profile, config.appBaseUrl);
       if (parsed.errors) return jsonError(res, 400, 'Profile validation failed', parsed.errors);
       try {
         const profile = await database.transaction(async (transaction) => {
@@ -669,7 +679,7 @@ export async function createApp({ config, database, mailer, logger = console, au
     try {
       const current = await ownedProfile(database, req.params.id, req.session.userId);
       if (!current) return jsonError(res, 404, 'Profile not found');
-      const parsed = parseProfile(req.body.profile);
+      const parsed = parseProfile(req.body.profile, config.appBaseUrl);
       if (parsed.errors) return jsonError(res, 400, 'Profile validation failed', parsed.errors);
       const approved = parseContent(current, 'approved_json');
       if (approved && approved.slug !== parsed.profile.slug) {
@@ -710,28 +720,36 @@ export async function createApp({ config, database, mailer, logger = console, au
   // ordinary draft save from the editor, so it is reviewed like any other edit.
   app.get('/api/me/profiles/:id/revisions', requireUser, async (req, res, next) => {
     try {
-      const profile = await ownedProfile(database, req.params.id, req.user.id);
-      if (!profile) return jsonError(res, 404, 'Profile not found');
       const { page, limit, offset } = pagination(req.query, { defaultLimit: 20, maxLimit: 50 });
-      const { total } = await database.get('SELECT COUNT(*) AS total FROM profile_revisions WHERE profile_id = ?', [
-        profile.id,
-      ]);
-      const rows = await database.all(
-        `SELECT r.id, r.created_at, EXISTS (SELECT 1 FROM moderation_decisions m
+      const outcome = await database.transaction(async (transaction) => {
+        if (!(await stillSignedIn(transaction, req, config.sessionSecret))) {
+          return { status: 401, error: 'Authentication required' };
+        }
+        const profile = await ownedProfile(transaction, req.params.id, req.user.id);
+        if (!profile) return { status: 404, error: 'Profile not found' };
+        const { total } = await transaction.get(
+          'SELECT COUNT(*) AS total FROM profile_revisions WHERE profile_id = ?',
+          [profile.id],
+        );
+        const rows = await transaction.all(
+          `SELECT r.id, r.created_at, EXISTS (SELECT 1 FROM moderation_decisions m
                   WHERE m.revision_id = r.id AND m.decision = 'approved') AS approved
            FROM profile_revisions r WHERE r.profile_id = ? ORDER BY r.id DESC LIMIT ? OFFSET ?`,
-        [profile.id, limit, offset],
-      );
-      res.json({
-        revisions: rows.map((row) => ({
-          id: row.id,
-          createdAt: row.created_at,
-          isDraft: row.id === profile.draft_revision_id,
-          isPublished: row.id === profile.approved_revision_id,
-          wasApproved: row.approved === 1,
-        })),
-        pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+          [profile.id, limit, offset],
+        );
+        return {
+          revisions: rows.map((row) => ({
+            id: row.id,
+            createdAt: row.created_at,
+            isDraft: row.id === profile.draft_revision_id,
+            isPublished: row.id === profile.approved_revision_id,
+            wasApproved: row.approved === 1,
+          })),
+          pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+        };
       });
+      if (outcome.error) return jsonError(res, outcome.status, outcome.error);
+      res.json(outcome);
     } catch (error) {
       next(error);
     }
@@ -739,13 +757,21 @@ export async function createApp({ config, database, mailer, logger = console, au
 
   app.get('/api/me/profiles/:id/revisions/:revisionId', requireUser, async (req, res, next) => {
     try {
-      const row = await database.get(
-        `SELECT r.id, r.created_at, r.content_json FROM profile_revisions r JOIN profiles p ON p.id = r.profile_id
+      const outcome = await database.transaction(async (transaction) => {
+        if (!(await stillSignedIn(transaction, req, config.sessionSecret))) {
+          return { status: 401, error: 'Authentication required' };
+        }
+        const row = await transaction.get(
+          `SELECT r.id, r.created_at, r.content_json FROM profile_revisions r JOIN profiles p ON p.id = r.profile_id
           WHERE r.id = ? AND p.id = ? AND p.owner_user_id = ?`,
-        [req.params.revisionId, req.params.id, req.user.id],
-      );
-      if (!row) return jsonError(res, 404, 'Version not found');
-      res.json({ id: row.id, createdAt: row.created_at, profile: parseContent(row) });
+          [req.params.revisionId, req.params.id, req.user.id],
+        );
+        return row
+          ? { id: row.id, createdAt: row.created_at, profile: parseContent(row) }
+          : { status: 404, error: 'Version not found' };
+      });
+      if (outcome.error) return jsonError(res, outcome.status, outcome.error);
+      res.json(outcome);
     } catch (error) {
       next(error);
     }
@@ -759,14 +785,27 @@ export async function createApp({ config, database, mailer, logger = console, au
         return jsonError(res, 400, 'A valid draft is required');
       }
       if (req.body.consent !== true) return jsonError(res, 400, 'Explicit consent to public publication is required');
-      await database.run(
-        `UPDATE profiles SET status = 'pending', consented_at = CURRENT_TIMESTAMP,
-         updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_user_id = ?`,
-        [profile.id, req.session.userId],
-      );
-      await audit(database, req.session.userId, profile.id, 'profile.submitted', {
-        revisionId: profile.draft_revision_id,
+      const outcome = await database.transaction(async (transaction) => {
+        if (!(await stillSignedIn(transaction, req, config.sessionSecret))) {
+          return { status: 401, error: 'Authentication required' };
+        }
+        const saved = await transaction.run(
+          `UPDATE profiles SET status = 'pending', consented_at = CURRENT_TIMESTAMP,
+           updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_user_id = ?
+           AND draft_revision_id = ? AND status = ?
+           AND approved_revision_id IS ? AND consented_at IS ?`,
+          [
+            profile.id, req.user.id, profile.draft_revision_id, profile.status,
+            profile.approved_revision_id, profile.consented_at,
+          ],
+        );
+        if (!saved.changes) return { status: 409, error: 'The profile changed; reload before submitting it' };
+        await audit(transaction, req.user.id, profile.id, 'profile.submitted', {
+          revisionId: profile.draft_revision_id,
+        });
+        return {};
       });
+      if (outcome.error) return jsonError(res, outcome.status, outcome.error);
       res.json({ id: profile.id, status: 'pending' });
     } catch (error) {
       next(error);
@@ -1069,6 +1108,7 @@ export async function createApp({ config, database, mailer, logger = console, au
     requireUser,
     moderatorOnly,
     authLimiter,
+    accountLimiter,
     pageLimiter,
     afterReply,
     viewer: (req) => sessionUser(database, config.sessionSecret, req),

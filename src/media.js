@@ -4,7 +4,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import sharp from 'sharp';
 
-import { MEDIA_PATH_PREFIX, isUploadedImageSrc } from '../assets/js/profile-schema.js';
+import { MEDIA_PATH_PREFIX, isSafeImageSrc, isUploadedImageSrc } from '../assets/js/profile-schema.js';
 import { audit, jsonError, stillSignedIn } from './helpers.js';
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -15,6 +15,7 @@ const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const ACCEPTED_FORMATS = ['jpeg', 'png', 'webp'];
 
 const IMAGE_SRC = `json_extract(r.content_json, '$.image.src')`;
+const ABSOLUTE_MEDIA_SRC = /^\/media\/([0-9a-f]{32})\/?$/i;
 
 // Decodes the upload and writes a new JPEG, so what is stored is always an
 // image this server made: no metadata (such as where a photo was taken) and no
@@ -32,6 +33,20 @@ async function reencode(input) {
       .toBuffer();
   } catch {
     return null;
+  }
+}
+
+/** Canonicalize absolute local upload URLs before validating and saving. */
+export function normalizeReferencedMedia(profile, baseUrl) {
+  const src = profile?.image?.src;
+  if (typeof src !== 'string' || isUploadedImageSrc(src) || !isSafeImageSrc(src)) return;
+  try {
+    const url = new URL(src);
+    if (url.origin !== new URL(baseUrl).origin) return;
+    const match = ABSOLUTE_MEDIA_SRC.exec(decodeURIComponent(url.pathname));
+    if (match) profile.image.src = `${MEDIA_PATH_PREFIX}${match[1].toLowerCase()}`;
+  } catch {
+    // Leave invalid URLs for profile validation.
   }
 }
 
@@ -115,7 +130,7 @@ export function registerMedia(app, { database, config, requireUser, viewer, page
     try {
       const rows = await database.all(
         `SELECT m.id, m.size, m.created_at, EXISTS (
-            SELECT 1 FROM profiles p JOIN profile_revisions r ON r.id IN (p.draft_revision_id, p.approved_revision_id)
+            SELECT 1 FROM profiles p JOIN profile_revisions r ON r.profile_id = p.id
              WHERE p.owner_user_id = m.owner_user_id AND ${IMAGE_SRC} = '${MEDIA_PATH_PREFIX}' || m.id) AS in_use
            FROM media m WHERE m.owner_user_id = ? ORDER BY m.created_at DESC, m.id`,
         [req.user.id],
@@ -143,7 +158,7 @@ export function registerMedia(app, { database, config, requireUser, viewer, page
         ]);
         if (!row) return 'missing';
         const used = await transaction.get(
-          `SELECT 1 FROM profiles p JOIN profile_revisions r ON r.id IN (p.draft_revision_id, p.approved_revision_id)
+          `SELECT 1 FROM profiles p JOIN profile_revisions r ON r.profile_id = p.id
             WHERE p.owner_user_id = ? AND ${IMAGE_SRC} = ?`,
           [req.user.id, `${MEDIA_PATH_PREFIX}${row.id}`],
         );

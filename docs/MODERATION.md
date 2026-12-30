@@ -76,13 +76,27 @@ it ended, without the reporter's details or text.
 ## Legacy handovers
 
 A named legacy contact can ask to look after an owner's profiles. Approval is
-possible only after the owner has had 30 days to decline. Before approving, check
-the claim outside this site, for example against a public death notice, and try
-to reach the owner. Do not collect sensitive documents through this site. Your
-note is required and the contact can read it.
+possible only after the owner has been notified and then had a full 30 days to
+decline. The notice is saved as a delivery record; a failed or unavailable
+email does not start the clock. In **Handovers**, retry a failed owner notice
+using `POST /api/moderation/handovers/:id/retry-owner-notice` with the request's
+`requestedAt`. If you notify the owner outside Legacy, record it using
+`POST /api/moderation/handovers/:id/record-owner-notified` with that same
+`requestedAt` and a note describing how you notified them. The 30 days start
+when the successful email dispatch or manual record is saved, never from the
+contact's original request. A delivery left in `sending` by a process crash can
+be retried after its two-minute lease expires.
+
+Before approving, check the claim outside this site, for example against a
+public death notice, and try to reach the owner. Do not collect sensitive
+documents through this site. Your decision note is required and the contact can
+read it.
 
 Approval lets the contact unpublish or delete profiles, never read drafts or
-publish. Deleting cannot be undone.
+publish. Deleting cannot be undone. Each listed profile has a non-reused
+identity in addition to its displayed number. The delete and unpublish requests
+must include that identity, so a stale page cannot act on a different profile
+if SQLite later reuses a deleted profile number.
 
 ## Audit log
 

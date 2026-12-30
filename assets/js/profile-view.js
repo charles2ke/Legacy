@@ -18,9 +18,22 @@ function heading(level, text) {
   return el(`h${Math.min(Math.max(level, 1), 6)}`, text);
 }
 
+function isSameOriginImage(src, baseUrl) {
+  try {
+    return new URL(src, baseUrl).origin === new URL(baseUrl).origin;
+  } catch {
+    return false;
+  }
+}
+
 function imageFigure(image, { deferImages, printBase }) {
   const figure = el('figure', null, 'profile-image');
-  if (printBase && !isUploadedImageSrc(image.src) && !image.src.trim().startsWith(IMAGE_PATH_PREFIX)) {
+  if (
+    printBase &&
+    !isUploadedImageSrc(image.src) &&
+    !image.src.trim().startsWith(IMAGE_PATH_PREFIX) &&
+    !isSameOriginImage(image.src, printBase)
+  ) {
     figure.append(el('figcaption', `Picture kept on another site: ${image.alt} (${image.src})`));
     return figure;
   }

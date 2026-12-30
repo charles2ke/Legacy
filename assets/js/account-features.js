@@ -148,7 +148,7 @@ const CONTACT_STATUS = {
   handed_over: 'now looks after your published profiles',
 };
 
-function ownContact({ contact, verified, waitingDays }, run) {
+function ownContact({ contact, verified }, run) {
   if (!contact) {
     if (!verified) return [el('p', 'Confirm your email address above before naming a legacy contact.')];
     const form = el('form');
@@ -170,10 +170,14 @@ function ownContact({ contact, verified, waitingDays }, run) {
   const nodes = [el('p', `${contact.email} ${CONTACT_STATUS[contact.status]}.`)];
   const actions = el('div', null, 'actions');
   if (contact.status === 'requested') {
+    const noticeText =
+      contact.ownerNoticeStatus === 'sent' || contact.ownerNoticeStatus === 'manual'
+        ? `The 30-day objection period ends ${dateText(contact.readyAt)}.`
+        : 'The 30-day objection period starts only after the owner has been notified. A moderator can retry the email or record a manual notice.';
     nodes.push(
       el(
         'p',
-        `Their reason: ${contact.requestReason} — A moderator can approve this from ${dateText(contact.readyAt)}, ${waitingDays} days after they asked. Decline it if you are still here.`,
+        `Their reason: ${contact.requestReason} — ${noticeText} Decline it if you are still here.`,
         'note',
       ),
     );
@@ -219,7 +223,14 @@ function roleCard(role, waitingDays, run) {
     });
     item.append(form);
   } else if (role.status === 'requested') {
-    item.append(el('p', `You have asked to take over. A moderator can decide from ${dateText(role.readyAt)}.`));
+    item.append(
+      el(
+        'p',
+        role.readyAt
+          ? `You have asked to take over. A moderator can decide from ${dateText(role.readyAt)}.`
+          : 'You have asked to take over. The 30-day waiting period starts after the owner has been notified.',
+      ),
+    );
   } else {
     item.append(el('p', 'You can unpublish or delete these profiles. You cannot read drafts or publish anything.'));
     const list = el('ul');
@@ -229,7 +240,10 @@ function roleCard(role, waitingDays, run) {
       const act = (verb, path, method, done) =>
         button(`${verb} ${name}`, verb === 'Delete' ? 'button danger' : null, () => {
           if (!window.confirm(`${verb} ${name}?${verb === 'Delete' ? ' This cannot be undone.' : ''}`)) return;
-          run(() => send(`${base}/profiles/${profile.id}${path}`, method), done);
+          run(
+            () => send(`${base}/profiles/${profile.id}${path}`, method, { profileIdentity: profile.identity }),
+            done,
+          );
         });
       const actions = el('div', null, 'actions');
       if (profile.published) actions.append(act('Unpublish', '/unpublish', 'POST', 'Profile unpublished.'));

@@ -129,9 +129,14 @@ test('a photo is exactly as visible as the profile version that shows it', async
   await mutate(owner, 'delete', `/api/me/media/${id}`).expect(409);
   await mutate(owner, 'post', `/api/me/profiles/${created.body.id}/unpublish`).expect(204);
   await visitor.get(`/${src}`).expect(404);
-  await mutate(owner, 'delete', `/api/me/media/${id}`).expect(204);
-  const refused = await mutate(owner, 'put', `/api/me/profiles/${created.body.id}`, {
+  await mutate(owner, 'delete', `/api/me/media/${id}`).expect(409);
+  await mutate(owner, 'put', `/api/me/profiles/${created.body.id}`, {
     profile: withImage(baseProfile(), src),
+  }).expect(200);
+  const unused = (await upload(owner, await photo())).body;
+  await mutate(owner, 'delete', `/api/me/media/${unused.id}`).expect(204);
+  const refused = await mutate(owner, 'put', `/api/me/profiles/${created.body.id}`, {
+    profile: withImage(baseProfile(), unused.src),
   }).expect(400);
   assert.match(refused.body.details[0], /upload it again/);
 });
@@ -360,8 +365,19 @@ test('a handover needs the contact’s own account, the waiting period and a mod
   await mutate(contact, 'post', `${act(live)}/unpublish`).expect(404);
   await mutate(contact, 'post', `/api/me/legacy-roles/${roleId}/request`, { reason: 'They have died.' }).expect(200);
   await mutate(contact, 'post', `${act(live)}/unpublish`).expect(404);
+  await settle();
 
   const [handover] = (await moderator.get('/api/moderation/handovers').expect(200)).body.handovers;
+  const notice = await database.get(
+    'SELECT status, requested_at, sent_at FROM legacy_contact_notices WHERE contact_id = ?',
+    [roleId],
+  );
+  assert.equal(notice.status, 'sent');
+  assert.ok(notice.sent_at);
+  assert.equal(
+    handover.readyAt,
+    new Date(Date.parse(notice.sent_at) + 30 * 24 * 60 * 60 * 1000).toISOString(),
+  );
   const decide = (agent, decision, requestedAt) =>
     mutate(agent, 'post', `/api/moderation/handovers/${roleId}/decision`, { decision, requestedAt, note: 'Checked.' });
   await decide(owner, 'approved', handover.requestedAt).expect(403);
@@ -369,11 +385,18 @@ test('a handover needs the contact’s own account, the waiting period and a mod
   assert.match(early.body.error, /30 days/);
   const longAgo = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString();
   await database.run('UPDATE legacy_contacts SET requested_at = ?', [longAgo]);
+  await database.run('UPDATE legacy_contact_notices SET requested_at = ?', [longAgo]);
   await decide(moderator, 'approved', handover.requestedAt).expect(409);
+  await decide(moderator, 'approved', longAgo).expect(409);
+  await database.run('UPDATE legacy_contact_notices SET sent_at = ? WHERE contact_id = ?', [longAgo, roleId]);
   await decide(moderator, 'approved', longAgo).expect(200);
 
   const [role] = (await contact.get('/api/me/legacy-contact').expect(200)).body.roles;
-  assert.deepEqual(role.profiles, [
+  const identities = role.profiles.map(({ identity }) => identity);
+  assert.ok(identities.every((identity) => Number.isSafeInteger(identity) && identity > 0));
+  assert.equal(new Set(identities).size, role.profiles.length, 'each profile has its own stable identity');
+  const identityFor = (profileId) => role.profiles.find((profile) => profile.id === profileId).identity;
+  assert.deepEqual(role.profiles.map(({ identity, ...profile }) => profile), [
     { id: live, published: true, name: 'River Song', slug: 'river-song' },
     { id: hidden, published: false, name: null, slug: null },
   ]);
@@ -390,9 +413,9 @@ test('a handover needs the contact’s own account, the waiting period and a mod
     '/api/me/legacy-roles/:id/profiles/:profileId',
   ]);
 
-  await mutate(contact, 'post', `${act(live)}/unpublish`).expect(204);
+  await mutate(contact, 'post', `${act(live)}/unpublish`, { profileIdentity: identityFor(live) }).expect(204);
   await visitor.get('/api/profiles/river-song').expect(404);
-  await mutate(contact, 'delete', act(hidden)).expect(204);
+  await mutate(contact, 'delete', act(hidden), { profileIdentity: identityFor(hidden) }).expect(204);
   await mutate(moderator, 'delete', act(live)).expect(404);
 
   await settle();

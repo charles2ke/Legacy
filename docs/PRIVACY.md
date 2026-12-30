@@ -75,8 +75,10 @@ authorized, so moderation remains necessary.
 Owners can unpublish immediately or delete their profile and revisions from the
 live database. Deleting a profile also deletes its moderation decisions,
 feedback and audit events. One audit event remains, recording that profile
-number N was deleted and whether it was public at that moment. Photos belong to
-the account, so they stay until the owner deletes them or the account.
+number N was deleted and whether it was public at that moment. Photos referenced
+by any saved version, including earlier versions, cannot be deleted individually.
+Deleting a profile removes its photos unless another profile's saved versions
+still reference them. Unused uploads can be deleted separately.
 
 Owners can also delete their whole account from the Account page after
 re-entering their password and confirming. This deletes, from the live
@@ -97,8 +99,10 @@ What remains in the audit log:
 
 ## Legacy contacts
 
-An owner with a confirmed address can name one person by email. That person
-accepts with their own confirmed account. Later they can ask to take over, giving
+An owner with a confirmed address can name one person by email. Confirmation
+requires signing in to the account for that address and opening its email link;
+do not confirm an account you did not create. That person accepts with their own
+confirmed account. Later they can ask to take over, giving
 a reason that the owner and moderators can read. The owner is emailed and has 30
 days to decline. After that a moderator may approve or refuse with a note.
 

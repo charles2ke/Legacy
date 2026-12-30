@@ -54,7 +54,17 @@ async function signUp(page, email) {
   await page.waitForURL('**/dashboard.html');
   await settle();
   const { token } = verifications.findLast((sent) => sent.email === email);
-  await page.goto(`${baseUrl}/verify.html?token=${token}`);
+  const verificationUrl = `${baseUrl}/verify.html?token=${token}`;
+  await visitor.goto(verificationUrl);
+  const anonymousVerification = visitor.waitForResponse(
+    (response) =>
+      response.url().includes('/api/auth/verify-email') && response.request().method() === 'POST',
+  );
+  await press(visitor, 'Confirm my email');
+  assert.equal((await anonymousVerification).status(), 401);
+  await alert(visitor, 'Sign in to the account for this email address');
+
+  await page.goto(verificationUrl);
   await press(page, 'Confirm my email');
   await alert(page, 'Your email address is verified.');
 }
@@ -205,7 +215,9 @@ try {
   await moderator.reload();
   const handover = moderator.locator('[data-handovers]').getByRole('article');
   assert.equal(await handover.getByRole('button', { name: /^Approve handover/ }).isDisabled(), true);
-  await database.run('UPDATE legacy_contacts SET requested_at = ?', [new Date(Date.now() - 31 * 864e5).toISOString()]);
+  const oldRequest = new Date(Date.now() - 31 * 864e5).toISOString();
+  await database.run('UPDATE legacy_contacts SET requested_at = ?', [oldRequest]);
+  await database.run('UPDATE legacy_contact_notices SET requested_at = ?, sent_at = ?', [oldRequest, oldRequest]);
 
   // A reader's report reaches the moderator, who can take the profile down.
   await visitor.goto(`${baseUrl}/profile.html?slug=mara-light`);
@@ -259,6 +271,134 @@ try {
   await owner.waitForURL('**/dashboard.html');
   await owner.goto(`${baseUrl}/account.html`);
   await owner.getByText('You have 9 unused recovery codes.').waitFor();
+
+  // Both moderation queues page through the API, and fall back when the last page empties.
+  // Mocked responses avoid creating 21 real reports and handovers.
+  const queues = [
+    {
+      key: 'reports',
+      heading: 'Report',
+      action: /^Dismiss report/,
+      notice: 'Report dismissed.',
+      item: (id) => ({
+        id,
+        reason: 'privacy',
+        details: `Report details ${id}`,
+        reporterEmail: null,
+        createdAt: '2026-01-01 00:00:00',
+        profileId: id,
+        publishedRevisionId: null,
+        changedSinceReport: false,
+        profile: null,
+      }),
+    },
+    {
+      key: 'handovers',
+      heading: 'Handover request',
+      note: /^How you checked this/,
+      action: /^Refuse handover/,
+      notice: 'Handover refused.',
+      item: (id) => ({
+        id,
+        ownerEmail: `owner${id}@example.test`,
+        contactEmail: `contact${id}@example.test`,
+        reason: `Handover reason ${id}`,
+        requestedAt: '2026-01-01T00:00:00.000Z',
+        readyAt: '2026-02-01T00:00:00.000Z',
+        ownerNoticeStatus: 'sent',
+      }),
+    },
+  ];
+  for (const queue of queues) {
+    queue.items = Array.from({ length: 21 }, (_, index) => queue.item(index + 1));
+    queue.requested = [];
+    queue.pattern = new RegExp(`/api/moderation/${queue.key}([/?]|$)`);
+    await moderator.route(queue.pattern, async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (request.method() === 'POST') {
+        const id = Number(url.pathname.split('/').at(-2));
+        queue.items = queue.items.filter((item) => item.id !== id);
+        await route.fulfill({ json: { id } });
+        return;
+      }
+      const page = Number(url.searchParams.get('page') || 1);
+      const total = queue.items.length;
+      queue.requested.push(page);
+      await route.fulfill({
+        json: {
+          [queue.key]: queue.items.slice((page - 1) * 20, page * 20),
+          pagination: { page, limit: 20, total, pages: Math.ceil(total / 20) },
+        },
+      });
+    });
+  }
+  await moderator.goto(`${baseUrl}/moderator.html`);
+  for (const queue of queues) {
+    const section = moderator.locator(`[data-${queue.key}]`);
+    const cards = section.getByRole('article');
+    const last = section.getByRole('heading', { name: new RegExp(`^${queue.heading} 21\\b`) });
+    await cards.nth(19).waitFor();
+    assert.equal(await cards.count(), 20);
+    await section.getByRole('button', { name: /^Next/ }).click();
+    await alert(moderator, 'Showing page 2.');
+    await last.waitFor();
+    assert.equal(await cards.count(), 1);
+    await section.getByText('Page 2 of 2', { exact: true }).waitFor();
+    if (queue.note) await section.getByLabel(queue.note).fill('Checked by phone.');
+    await section.getByRole('button', { name: queue.action }).click();
+    await alert(moderator, queue.notice);
+    assert.equal(await cards.count(), 20);
+    assert.equal(await last.count(), 0);
+    assert.equal(await section.getByRole('navigation').count(), 0);
+    assert.deepEqual(queue.requested, [1, 2, 2, 1]);
+    await moderator.unroute(queue.pattern);
+  }
+
+  // Notification failure must not make an otherwise old handover approvable.
+  const noticeHandover = {
+    ...queues[1].item(99),
+    readyAt: null,
+    ownerNoticeStatus: 'failed',
+    ownerNoticeAttempts: 1,
+  };
+  const noticeActions = [];
+  const noticePattern = /\/api\/moderation\/handovers([/?]|$)/;
+  await moderator.route(noticePattern, async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const action = new URL(request.url()).pathname.split('/').at(-1);
+      const data = request.postDataJSON();
+      assert.equal(data.requestedAt, noticeHandover.requestedAt);
+      noticeActions.push(action);
+      if (action === 'record-owner-notified') {
+        assert.equal(data.note, 'Notified the owner directly by phone.');
+        noticeHandover.ownerNoticeStatus = 'manual';
+        noticeHandover.readyAt = new Date(Date.now() + 30 * 864e5).toISOString();
+      }
+      await route.fulfill({ status: action === 'retry-owner-notice' ? 202 : 200, json: {} });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        handovers: [noticeHandover],
+        pagination: { page: 1, limit: 20, total: 1, pages: 1 },
+      },
+    });
+  });
+  await moderator.reload();
+  const noticeCard = moderator.locator('[data-handovers]').getByRole('article');
+  await noticeCard.getByText(/waiting period has not started/).waitFor();
+  assert.equal(await noticeCard.getByRole('button', { name: /^Approve handover/ }).isDisabled(), true);
+  await noticeCard.getByRole('button', { name: /^Retry owner email/ }).click();
+  await alert(moderator, 'Owner email queued.');
+  await noticeCard.getByLabel(/^How you notified the owner/).fill('Notified the owner directly by phone.');
+  await noticeCard.getByRole('button', { name: /^Record owner as notified/ }).click();
+  await alert(moderator, 'Owner notification recorded.');
+  await noticeCard.getByText(/Owner notice: recorded by a moderator/).waitFor();
+  assert.equal(await noticeCard.getByRole('button', { name: /^Approve handover/ }).isDisabled(), true);
+  assert.deepEqual(noticeActions, ['retry-owner-notice', 'record-owner-notified']);
+  await moderator.unroute(noticePattern);
 
   assert.deepEqual(pageErrors, [], 'no page should throw');
   console.log('Browser check of photos, prompts, versions, keepsake, reports and account features passed');
