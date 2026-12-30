@@ -175,7 +175,11 @@ export function registerMedia(app, { database, config, requireUser, viewer, page
       if (outcome === 'signed-out') return jsonError(res, 401, 'Authentication required');
       if (outcome === 'missing') return jsonError(res, 404, 'Photo not found');
       if (outcome === 'used') {
-        return jsonError(res, 409, 'This photo is used by a draft or published profile; remove it there first');
+        return jsonError(
+          res,
+          409,
+          'This photo is retained by a saved profile version and cannot be deleted separately; deleting all profiles that used it also removes the photo',
+        );
       }
       res.status(204).end();
     } catch (error) {
