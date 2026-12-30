@@ -116,7 +116,7 @@ export function registerMedia(app, { database, config, requireUser, viewer, page
           return jsonError(
             res,
             409,
-            `You can keep up to ${MAX_MEDIA_PER_ACCOUNT} photos; delete one from your account page first`,
+            `You can keep up to ${MAX_MEDIA_PER_ACCOUNT} photos; delete an unused photo from the editor's photo list first`,
           );
         }
         res.status(201).json({ id, src: `${MEDIA_PATH_PREFIX}${id}`, size: data.length });
