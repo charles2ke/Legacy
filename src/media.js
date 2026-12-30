@@ -128,13 +128,17 @@ export function registerMedia(app, { database, config, requireUser, viewer, page
 
   app.get('/api/me/media', requireUser, async (req, res, next) => {
     try {
-      const rows = await database.all(
-        `SELECT m.id, m.size, m.created_at, EXISTS (
-            SELECT 1 FROM profiles p JOIN profile_revisions r ON r.profile_id = p.id
-             WHERE p.owner_user_id = m.owner_user_id AND ${IMAGE_SRC} = '${MEDIA_PATH_PREFIX}' || m.id) AS in_use
-           FROM media m WHERE m.owner_user_id = ? ORDER BY m.created_at DESC, m.id`,
-        [req.user.id],
-      );
+      const rows = await database.transaction(async (transaction) => {
+        if (!(await stillSignedIn(transaction, req, config.sessionSecret))) return null;
+        return transaction.all(
+          `SELECT m.id, m.size, m.created_at, EXISTS (
+              SELECT 1 FROM profiles p JOIN profile_revisions r ON r.profile_id = p.id
+               WHERE p.owner_user_id = m.owner_user_id AND ${IMAGE_SRC} = '${MEDIA_PATH_PREFIX}' || m.id) AS in_use
+             FROM media m WHERE m.owner_user_id = ? ORDER BY m.created_at DESC, m.id`,
+          [req.user.id],
+        );
+      });
+      if (!rows) return jsonError(res, 401, 'Authentication required');
       res.json({
         media: rows.map((row) => ({
           id: row.id,
