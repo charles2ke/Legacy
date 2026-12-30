@@ -1149,7 +1149,13 @@ export async function createApp({ config, database, mailer, logger = console, au
     if (res.headersSent) return next(error);
     if (error.code === 'EBADCSRFTOKEN') return jsonError(res, 403, 'Invalid CSRF token');
     if (error.type === 'entity.too.large') {
-      return jsonError(res, 413, 'That is too large; photos can be up to 5 MB');
+      return jsonError(
+        res,
+        413,
+        req.path === '/api/me/media' && req.is(['image/jpeg', 'image/png', 'image/webp'])
+          ? 'That is too large; photos can be up to 5 MB'
+          : 'That request is too large',
+      );
     }
     logger.error(error);
     return jsonError(res, 500, 'Unexpected server error');
