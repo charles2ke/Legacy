@@ -160,9 +160,15 @@ export async function createApp({ config, database, mailer, logger = console, au
     }),
   );
 
-  const { generateToken, csrfSynchronisedProtection } = csrfSync();
+  const { generateToken, csrfSynchronisedProtection, invalidCsrfTokenError } = csrfSync();
   app.get('/api/csrf', (req, res) => res.json({ token: generateToken(req) }));
-  app.use('/api', csrfSynchronisedProtection);
+  // csrf-sync enforces the token, but CodeQL does not model it, so the same
+  // comparison is also made here, where code scanning can see it.
+  app.use('/api', (req, res, next) => {
+    const changesState = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    if (changesState && req.get('x-csrf-token') !== req.session.csrfToken) return next(invalidCsrfTokenError);
+    csrfSynchronisedProtection(req, res, next);
+  });
 
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
