@@ -133,8 +133,24 @@ async function publishedProfileWithNewDraft(t) {
   const submissions = async () =>
     (await database.get(`SELECT COUNT(*) AS total FROM audit_log WHERE action = 'profile.submitted'`)).total;
 
-  return { app, moderator, revisionId, saveDraft, submitDuring, profileState, submissions };
+  return { app, owner, moderator, id, revisionId, saveDraft, submitDuring, profileState, submissions };
 }
+
+test('a submission cannot authorize a replacement profile that reused the numeric id', async (t) => {
+  const { app, owner, moderator, id, submitDuring, profileState, submissions } =
+    await publishedProfileWithNewDraft(t);
+  let replacementSubmissions;
+
+  await submitDuring(async () => {
+    await mutate(owner, 'delete', `/api/me/profiles/${id}`).expect(204);
+    const replacement = await createProfile(owner, baseProfile('replacement-profile', 'Replacement')).expect(201);
+    assert.equal(replacement.body.id, id);
+    replacementSubmissions = await submissions();
+  });
+
+  assert.deepEqual(await profileState(), { status: 'draft', consented_at: null, approved_revision_id: null });
+  assert.equal(await submissions(), replacementSubmissions);
+});
 
 test('a submission cannot undo a takedown made after the profile was read', async (t) => {
   const { app, moderator, revisionId, submitDuring, profileState, submissions } = await publishedProfileWithNewDraft(t);

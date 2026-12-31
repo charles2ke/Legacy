@@ -368,9 +368,8 @@ export function registerLegacyContacts(app, context) {
         return { total, rows };
       });
       if (outcome.error) return refuse(res, outcome);
-      const { total, rows } = outcome;
       res.json({
-        handovers: rows.map((row) => ({
+        handovers: outcome.rows.map((row) => ({
           id: row.id,
           ownerEmail: row.owner_email,
           contactEmail: row.contact_email,
@@ -381,7 +380,7 @@ export function registerLegacyContacts(app, context) {
           ownerNoticeAttempts: row.notice_attempts || 0,
           ownerNoticeLastAttemptAt: row.notice_last_attempt_at,
         })),
-        pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+        pagination: { page, limit, total: outcome.total, pages: Math.ceil(outcome.total / limit) },
       });
     }),
   );
@@ -400,6 +399,8 @@ export function registerLegacyContacts(app, context) {
       }
       const outcome = await database.transaction(async (transaction) => {
         if (!(await stillSignedIn(transaction, req, config.sessionSecret))) return signedOut;
+        const current = await transaction.get('SELECT role FROM users WHERE id = ?', [req.user.id]);
+        if (current?.role !== 'moderator') return { status: 403, error: 'Moderator access required' };
         const row = await transaction.get(
           `SELECT l.*, o.email AS owner_email, n.status AS notice_status,
                   n.sent_at AS notice_sent_at, n.manual_at AS manual_notice_at

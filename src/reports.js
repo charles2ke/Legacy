@@ -1,10 +1,18 @@
 import rateLimit from 'express-rate-limit';
 
-import { audit, jsonError, normalizeEmail, pagination, parseContent, validEmail } from './helpers.js';
+import {
+  audit,
+  jsonError,
+  normalizeEmail,
+  pagination,
+  parseContent,
+  stillSignedIn,
+  validEmail,
+} from './helpers.js';
 
 export const REPORT_REASONS = ['consent', 'privacy', 'harmful', 'inaccurate', 'copyright', 'other'];
 
-export function registerReports(app, { database, mailer, requireUser, moderatorOnly, afterReply }) {
+export function registerReports(app, { database, mailer, config, requireUser, moderatorOnly, afterReply }) {
   const reportLimiter = rateLimit({
     windowMs: 60 * 60 * 1000,
     limit: 10,
@@ -48,16 +56,23 @@ export function registerReports(app, { database, mailer, requireUser, moderatorO
   app.get('/api/moderation/reports', requireUser, moderatorOnly, async (req, res, next) => {
     try {
       const { page, limit, offset } = pagination(req.query, { defaultLimit: 20, maxLimit: 50 });
-      const { total } = await database.get('SELECT COUNT(*) AS total FROM reports');
-      const rows = await database.all(
-        `SELECT t.*, p.approved_revision_id, a.content_json FROM reports t
-           JOIN profiles p ON p.id = t.profile_id
-           LEFT JOIN profile_revisions a ON a.id = p.approved_revision_id
-          ORDER BY t.id LIMIT ? OFFSET ?`,
-        [limit, offset],
-      );
+      const outcome = await database.transaction(async (transaction) => {
+        if (!(await stillSignedIn(transaction, req, config.sessionSecret))) return null;
+        const current = await transaction.get('SELECT role FROM users WHERE id = ?', [req.user.id]);
+        if (current?.role !== 'moderator') return null;
+        const { total } = await transaction.get('SELECT COUNT(*) AS total FROM reports');
+        const rows = await transaction.all(
+          `SELECT t.*, p.approved_revision_id, a.content_json FROM reports t
+             JOIN profiles p ON p.id = t.profile_id
+             LEFT JOIN profile_revisions a ON a.id = p.approved_revision_id
+            ORDER BY t.id LIMIT ? OFFSET ?`,
+          [limit, offset],
+        );
+        return { total, rows };
+      });
+      if (!outcome) return jsonError(res, 403, 'Moderator access required');
       res.json({
-        reports: rows.map((row) => ({
+        reports: outcome.rows.map((row) => ({
           id: row.id,
           reason: row.reason,
           details: row.details,
@@ -69,7 +84,7 @@ export function registerReports(app, { database, mailer, requireUser, moderatorO
           changedSinceReport: row.approved_revision_id !== row.revision_id,
           profile: parseContent(row),
         })),
-        pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+        pagination: { page, limit, total: outcome.total, pages: Math.ceil(outcome.total / limit) },
       });
     } catch (error) {
       next(error);
@@ -86,6 +101,11 @@ export function registerReports(app, { database, mailer, requireUser, moderatorO
         return jsonError(res, 400, 'Explain to the owner why the profile is being unpublished');
       }
       const outcome = await database.transaction(async (transaction) => {
+        if (!(await stillSignedIn(transaction, req, config.sessionSecret))) {
+          return { status: 401, error: 'Authentication required' };
+        }
+        const current = await transaction.get('SELECT role FROM users WHERE id = ?', [req.user.id]);
+        if (current?.role !== 'moderator') return { status: 403, error: 'Moderator access required' };
         const report = await transaction.get(
           `SELECT t.id, t.profile_id, p.approved_revision_id, a.content_json, u.email AS owner_email FROM reports t
              JOIN profiles p ON p.id = t.profile_id

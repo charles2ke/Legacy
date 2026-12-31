@@ -88,8 +88,9 @@ function sessionDestroy(req) {
 
 async function ownedProfile(database, profileId, userId) {
   return database.get(
-    `SELECT p.*, r.content_json AS draft_json, a.content_json AS approved_json
+    `SELECT p.*, i.identity AS profile_identity, r.content_json AS draft_json, a.content_json AS approved_json
        FROM profiles p
+       JOIN profile_identity_tokens i ON i.profile_id = p.id
        LEFT JOIN profile_revisions r ON r.id = p.draft_revision_id
        LEFT JOIN profile_revisions a ON a.id = p.approved_revision_id
       WHERE p.id = ? AND p.owner_user_id = ?`,
@@ -804,10 +805,12 @@ export async function createApp({ config, database, mailer, logger = console, au
           `UPDATE profiles SET status = 'pending', consented_at = CURRENT_TIMESTAMP,
            updated_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_user_id = ?
            AND draft_revision_id = ? AND status = ?
-           AND approved_revision_id IS ? AND consented_at IS ?`,
+           AND approved_revision_id IS ? AND consented_at IS ?
+           AND EXISTS (SELECT 1 FROM profile_identity_tokens i
+                       WHERE i.profile_id = profiles.id AND i.identity = ?)`,
           [
             profile.id, req.user.id, profile.draft_revision_id, profile.status,
-            profile.approved_revision_id, profile.consented_at,
+            profile.approved_revision_id, profile.consented_at, profile.profile_identity,
           ],
         );
         if (!saved.changes) return { status: 409, error: 'The profile changed; reload before submitting it' };

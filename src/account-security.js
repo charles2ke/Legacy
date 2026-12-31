@@ -154,6 +154,11 @@ export function registerAccountSecurity(app, { database, config, mailer, require
       const secret = newSecret();
       const user = await database.transaction(async (transaction) => {
         if (!(await stillSignedIn(transaction, req, config.sessionSecret))) return null;
+        const verification = await transaction.get(
+          'SELECT verified_at FROM email_verifications WHERE user_id = ?',
+          [req.user.id],
+        );
+        if (!verification?.verified_at) return { unverified: true };
         const stored = await transaction.run(
           `INSERT INTO two_factor (user_id, secret) VALUES (?, ?)
            ON CONFLICT (user_id) DO UPDATE SET secret = excluded.secret WHERE enabled_at IS NULL`,
@@ -163,6 +168,7 @@ export function registerAccountSecurity(app, { database, config, mailer, require
         return { email, stored: stored.changes === 1 };
       });
       if (!user) return jsonError(res, 401, 'Authentication required');
+      if (user.unverified) return jsonError(res, 403, 'Verify your email address on your account page first');
       if (!user.stored) return jsonError(res, 409, 'Two-step sign-in is already on');
       const label = encodeURIComponent(`Legacy:${user.email}`);
       res.set('Cache-Control', 'no-store');
