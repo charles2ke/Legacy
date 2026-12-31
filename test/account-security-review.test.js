@@ -3,7 +3,24 @@ import test from 'node:test';
 
 import supertest from 'supertest';
 
-import { fixture, login, mutate, signup } from './support/app.js';
+import { fixture, login, mutate, password, signup } from './support/app.js';
+
+test('two-step setup requires a verified email before storing or returning a secret', async (t) => {
+  const context = await fixture(t, { recoveryConfigured: true });
+  const owner = supertest.agent(context.app);
+  await signup(owner, 'owner@example.test').expect(201);
+  await context.settle();
+
+  const denied = await mutate(owner, 'post', '/api/me/two-factor/setup', { password }).expect(403);
+  assert.equal(denied.body.secret, undefined);
+  assert.match(denied.body.error, /verify your email/i);
+  assert.equal(await context.database.get('SELECT * FROM two_factor'), undefined);
+
+  await mutate(owner, 'post', '/api/auth/verify-email', { token: context.verifications[0].token }).expect(200);
+  const allowed = await mutate(owner, 'post', '/api/me/two-factor/setup', { password }).expect(200);
+  assert.ok(allowed.body.secret);
+  assert.equal((await context.database.get('SELECT secret FROM two_factor')).secret, allowed.body.secret);
+});
 
 test('verification requires the matching signed-in account and does not consume another account’s link', async (t) => {
   const context = await fixture(t, { recoveryConfigured: true });

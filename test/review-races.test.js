@@ -133,7 +133,7 @@ async function publishedProfileWithNewDraft(t) {
   const submissions = async () =>
     (await database.get(`SELECT COUNT(*) AS total FROM audit_log WHERE action = 'profile.submitted'`)).total;
 
-  return { app, owner, moderator, id, revisionId, saveDraft, submitDuring, profileState, submissions };
+  return { app, database, owner, moderator, id, revisionId, saveDraft, submitDuring, profileState, submissions };
 }
 
 test('a submission cannot authorize a replacement profile that reused the numeric id', async (t) => {
@@ -182,3 +182,33 @@ test('a submission cannot send a draft saved after the profile was read', async 
   assert.deepEqual(await profileState(), { status: 'draft', consented_at: null, approved_revision_id: revisionId });
   assert.equal(await submissions(), before);
 });
+
+for (const [change, sql] of [
+  ['session is revoked', "UPDATE users SET password_hash = 'revoked' WHERE email = 'moderator@example.test'"],
+  ['moderator is demoted', "UPDATE users SET role = 'owner' WHERE email = 'moderator@example.test'"],
+]) {
+  test(`reports queue does not disclose reports if the ${change} after authentication`, async (t) => {
+    const { app, database, moderator } = await fixtureWithReport(t);
+    const before = await moderator.get('/api/moderation/reports').expect(200);
+    assert.equal(before.body.reports[0].reporterEmail, 'reader@example.test');
+
+    const response = await interleave(
+      database,
+      signedInUserRead,
+      () => moderator.get('/api/moderation/reports').then((result) => result),
+      () => database.run(sql),
+    );
+    assert.equal(response.status, 403);
+    assert.deepEqual(response.body, { error: 'Moderator access required' });
+  });
+}
+
+async function fixtureWithReport(t) {
+  const context = await publishedProfileWithNewDraft(t);
+  await mutate(supertest.agent(context.app), 'post', '/api/profiles/river-song/report', {
+    reason: 'privacy',
+    details: 'Sensitive report details.',
+    email: 'reader@example.test',
+  }).expect(201);
+  return context;
+}
