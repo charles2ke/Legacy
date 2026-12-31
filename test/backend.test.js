@@ -5,93 +5,20 @@ import test from 'node:test';
 import argon2 from 'argon2';
 import supertest from 'supertest';
 
-import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { openDatabase } from '../src/database.js';
 import { createMailer } from '../src/mailer.js';
-
-const password = 'a long test password';
-const baseProfile = (slug = 'river-song', name = 'River Song') => ({
-  slug,
-  name,
-  introduction: 'A short introduction.',
-  story: 'A plain-text story.',
-  carryForward: 'Keep helping.',
-});
-
-async function fixture(t, { recoveryConfigured = false, apiLimit = 10_000 } = {}) {
-  const database = await openDatabase(':memory:');
-  let app;
-  // Email is sent after the response, so let it finish before the database closes.
-  t.after(async () => {
-    await app?.locals.drainBackgroundWork();
-    await database.close();
-  });
-  const sent = [];
-  const notified = [];
-  const errors = [];
-  const config = loadConfig({
-    NODE_ENV: 'test',
-    APP_BASE_URL: 'http://localhost:3000',
-    SESSION_SECRET: 'test-session-secret-that-is-long-enough',
-  });
-  const mailer = {
-    configured: recoveryConfigured,
-    async sendPasswordReset(email, token) {
-      sent.push({ email, token });
-    },
-    async sendProfileDecision(email, notice) {
-      notified.push({ email, ...notice });
-    },
-  };
-  app = await createApp({
-    config,
-    database,
-    mailer,
-    logger: { error: (...details) => errors.push(details), info() {} },
-    authLimit: 1000,
-    apiLimit,
-  });
-  const settle = () => app.locals.drainBackgroundWork();
-  return { app, database, mailer, sent, notified, errors, settle };
-}
-
-async function csrf(agent) {
-  return (await agent.get('/api/csrf').expect(200)).body.token;
-}
-
-function mutate(agent, method, url, body = {}) {
-  return {
-    async expect(...arguments_) {
-      const token = await csrf(agent);
-      return agent[method](url).set('x-csrf-token', token).send(body).expect(...arguments_);
-    },
-  };
-}
-
-function signup(agent, email) {
-  return mutate(agent, 'post', '/api/auth/signup', {
-    email,
-    password,
-    role: 'moderator',
-  });
-}
-
-function createProfile(agent, profile = baseProfile()) {
-  return mutate(agent, 'post', '/api/me/profiles', { profile });
-}
-
-async function createModerator(database, email = 'moderator@example.test') {
-  const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
-  await database.run(`INSERT INTO users (email, password_hash, role) VALUES (?, ?, 'moderator')`, [
-    email,
-    passwordHash,
-  ]);
-}
-
-function login(agent, email) {
-  return mutate(agent, 'post', '/api/auth/login', { email, password });
-}
+import {
+  baseProfile,
+  createModerator,
+  createProfile,
+  csrf,
+  fixture,
+  login,
+  mutate,
+  password,
+  signup,
+} from './support/app.js';
 
 function deferred() {
   let resolve;
@@ -1014,6 +941,16 @@ test('emails go to the owner with the right link, and decision emails need SMTP'
     assert.equal(message.from.address, 'legacy@example.test');
   }
   assert.match(reset.text, /https:\/\/legacy\.example\/reset\.html\?token=a-token\n/);
+  const verification = await read(mailer.sendEmailVerification('owner@example.test', 'a-token'));
+  assert.match(verification.text, /https:\/\/legacy\.example\/verify\.html\?token=a-token\n/);
+  const takedown = await read(mailer.sendProfileDecision('owner@example.test', { ...notice, decision: 'unpublished' }));
+  assert.match(takedown.text, /unpublished your profile "River Song" after a report/);
+  for (const event of ['invited', 'requested', 'approved', 'refused', 'handed_over']) {
+    const message = await read(
+      mailer.sendLegacyContactNotice('owner@example.test', { event, otherEmail: 'other@example.test' }),
+    );
+    assert.match(message.text, /other@example\.test[\s\S]*https:\/\/legacy\.example\/account\.html/, event);
+  }
   assert.match(approved.text, /"River Song".*\n\nhttps:\/\/legacy\.example\/profile\.html\?slug=river-song\n/);
   assert.match(rejected.text, /"River Song".*\n\nhttps:\/\/legacy\.example\/dashboard\.html$/);
 });

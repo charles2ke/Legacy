@@ -23,8 +23,6 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
-      - name: Audit runtime dependencies
-        run: npm audit --omit=dev
       - name: Validate production build
         run: npm run build
       - name: Run tests
@@ -33,6 +31,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run GitHub Pages browser check
         run: npm run test:e2e:pages
+      - name: Run photo, prompt, keepsake and account browser check
+        run: npm run test:e2e:enhancements
       - name: Bootstrap browser-test moderator
         env:
           DATABASE_PATH: /tmp/legacy-e2e.sqlite
@@ -61,6 +61,8 @@ jobs:
           MODERATOR_EMAIL: moderator@example.test
           MODERATOR_PASSWORD: browser-moderator-password
         run: npm run test:e2e
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev
       - name: Upload browser screenshots
         if: always()
         uses: actions/upload-artifact@v7

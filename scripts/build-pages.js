@@ -13,7 +13,7 @@ import { validateProfilesDirectory } from './validate-profiles.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-export const STATIC_PAGES = ['index.html', 'profiles.html', 'profile.html', 'contribute.html'];
+export const STATIC_PAGES = ['index.html', 'profiles.html', 'profile.html', 'keepsake.html', 'contribute.html'];
 const STATIC_SCRIPTS = ['site.js', 'render.js', 'profile-view.js', 'profile-schema.js'];
 const HTML_TAG = '<html lang="en">';
 

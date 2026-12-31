@@ -2,7 +2,10 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import sqlite3 from 'sqlite3';
 
-const migrationPath = new URL('../migrations/001_initial.sql', import.meta.url);
+// Every file runs on every start, so each must be safe to repeat.
+const migrationPaths = ['001_initial.sql', '002_enhancements.sql'].map(
+  (file) => new URL(`../migrations/${file}`, import.meta.url),
+);
 
 export async function openDatabase(filename) {
   if (filename !== ':memory:') await mkdir(path.dirname(filename), { recursive: true });
@@ -80,6 +83,6 @@ export async function openDatabase(filename) {
     },
   };
 
-  await execRaw(await readFile(migrationPath, 'utf8'));
+  for (const migrationPath of migrationPaths) await execRaw(await readFile(migrationPath, 'utf8'));
   return database;
 }

@@ -42,9 +42,9 @@ next deployment, but earlier copies, forks and Git history may persist.
 - durable encrypted database backups
 - a random `SESSION_SECRET` of at least 32 characters
 - `APP_BASE_URL` using the real HTTPS origin
-- SMTP credentials if reset links and moderation decision emails are expected
-  to work
-- an optional real `PUBLIC_REMOVAL_URL`
+- SMTP credentials if reset links, moderation decision emails and legacy
+  contacts are expected to work
+- a real `PUBLIC_REMOVAL_URL`, which the go-live checklist requires
 
 Install reproducibly and initialize the schema:
 
@@ -64,11 +64,69 @@ instance with SQLite unless the chosen platform provides a carefully tested
 shared-database design. Run migrations before starting new code and back up
 before upgrades.
 
+## Example: one Linux server
+
+This nginx configuration was rehearsed locally with a throwaway certificate.
+Replace the name and certificate paths. `client_max_body_size` is needed because
+nginx refuses uploads over 1 MB by default.
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name legacy.example;
+  ssl_certificate /etc/letsencrypt/live/legacy.example/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/legacy.example/privkey.pem;
+  client_max_body_size 6m;
+
+  location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}
+```
+
+The application listens on all interfaces, so block its port from outside with a
+firewall. This systemd unit has not been tested. `/etc/legacy.env` holds the
+settings from `.env.example` and must be readable by root only:
+
+```ini
+[Service]
+User=legacy
+WorkingDirectory=/opt/legacy
+EnvironmentFile=/etc/legacy.env
+Environment=NODE_ENV=production TRUST_PROXY=1
+ExecStart=/usr/bin/node src/server.js
+Restart=on-failure
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target
+```
+
+## Go-live checklist
+
+The repository cannot do these for you. Each needs your real infrastructure.
+
+1. Run `npm run deploy:check -- https://legacy.example --send-test=you@example.org`
+   with the production settings in the environment. It checks HTTPS, health,
+   security headers, the session cookie, that a removal contact is set, and the
+   mail server. Confirm that the test email arrives and is not marked as spam.
+2. With a test account, use a real password reset email, then have a moderator
+   approve a test profile and confirm that the decision email arrives.
+3. Open the test profile and follow the removal contact in its footer. Confirm
+   that somebody receives and answers it.
+4. Schedule `npm run backup`, copy the result to another machine, and complete
+   the [restore drill](BACKUPS.md#restore-drill).
+5. Point an uptime monitor at `/api/health`. It answers 200 when the application
+   can read its database. Confirm that stopping the application alerts you.
+
 ## Email
 
 Configure every required SMTP field in `.env.example`. The application then
-emails password reset links and, after each moderation decision, a notice to
-the profile's owner. Email is sent after the reply, and a send that has not
+emails password reset and address confirmation links, legacy contact notices
+and, after each moderation decision, a notice to the profile's owner. Email is sent after the reply, and a send that has not
 finished after 30 seconds is abandoned and logged. On `SIGTERM` or `SIGINT`
 the server waits for sends in progress before closing the database, so allow
 at least 30 seconds before forcing it to stop, or an email may be lost.
@@ -81,7 +139,8 @@ controls before claiming recovery or decision email works.
 
 CI installs locked dependencies, audits runtime packages, validates JSON,
 checks production source and runs tests with read-only repository permission.
-It also builds the GitHub Pages copy and checks it in Chromium. It uses no
-pull-request secrets and does not deploy. Actual hosting, TLS,
+It also runs three browser checks in Chromium: the GitHub Pages copy, the main
+owner and moderator flow, and the photo, prompt, version, keepsake, report,
+two-step sign-in and legacy-contact features. It uses no pull-request secrets and does not deploy. Actual hosting, TLS,
 persistent storage, SMTP delivery, monitoring and a private removal route remain
 external configuration work.

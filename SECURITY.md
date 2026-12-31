@@ -44,11 +44,32 @@ fabricate one. GitHub private vulnerability reporting may be used if enabled.
 - Separate approved and draft revisions; public queries require an approved
   revision.
 - Plain-text DOM rendering, allow-listed URL schemes and no server-side URL
-  fetching or unrestricted uploads.
+  fetching.
+- Uploads are limited to JPEG, PNG and WebP by content, 5 MB each and 50 per
+  account. Each file is decoded and re-encoded as JPEG, which drops metadata and
+  anything hidden in it. Photos are stored in the database, not in a served
+  folder, and sent with `nosniff`, a sandboxing content policy and
+  `Cache-Control: private, no-cache`. They have random addresses, and each
+  request checks who may see the photo.
+- Optional time-based one-time codes (TOTP) with single-use, hashed recovery
+  codes. A code cannot be used twice. Ten wrong codes in 15 minutes lock the
+  second step.
+- A legacy contact needs their own account with a confirmed address, a 30-day
+  wait and a moderator's approval. They have no route to read or publish drafts.
 - Helmet security headers, bounded JSON bodies, bounded pagination and
   parameterized SQL.
 - Production configuration fails closed without HTTPS base URL and a strong
   session secret.
+
+## Known limits
+
+- Two-step secrets are stored unencrypted in the database, because the server
+  needs them to check codes. Protect the database and its backups accordingly.
+- Turning on two-step sign-in does not sign out existing sessions. Changing the
+  password does.
+- Someone who knows a password can lock the second step by entering wrong codes.
+- `npm run two-factor:reset` turns two-step sign-in off for one account. Confirm
+  who is asking before running it.
 
 ## Operator responsibilities
 

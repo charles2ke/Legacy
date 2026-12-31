@@ -36,6 +36,7 @@ test('builds a static copy of the public pages and profiles', async (t) => {
   for (const page of [
     'login.html',
     'signup.html',
+    'verify.html',
     'dashboard.html',
     'editor.html',
     'account.html',

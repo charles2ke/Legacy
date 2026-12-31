@@ -81,6 +81,15 @@ export const ALLOWED_IMAGE_SCHEMES = ['https:', 'http:'];
 // Images committed to this repository must live here.
 export const IMAGE_PATH_PREFIX = 'assets/images/';
 
+// Photos uploaded to the server are named by a random id. They exist only in
+// that server's database, so committed profiles may not use them.
+export const MEDIA_PATH_PREFIX = 'media/';
+const UPLOADED_IMAGE_PATTERN = /^media\/[0-9a-f]{32}$/;
+
+export function isUploadedImageSrc(value) {
+  return typeof value === 'string' && UPLOADED_IMAGE_PATTERN.test(value);
+}
+
 // Fields a contributor may use. Anything else is rejected so typos and
 // unexpected (possibly sensitive) data never reach the site.
 const ALLOWED_TOP_LEVEL_FIELDS = [
@@ -125,12 +134,13 @@ export function isSafeUrl(value, { schemes = ALLOWED_URL_SCHEMES } = {}) {
 }
 
 /**
- * Image sources may either be an https/http URL or a file committed to
- * `assets/images/`. Traversal and odd characters are rejected so a profile can
+ * Image sources may be an https/http URL, a photo uploaded to the server or a
+ * file committed to `assets/images/`. Traversal and odd characters are rejected so a profile can
  * never point at something outside that folder.
  */
 export function isSafeImageSrc(value) {
   if (typeof value !== 'string') return false;
+  if (isUploadedImageSrc(value)) return true;
   const trimmed = value.trim();
   if (trimmed.startsWith(IMAGE_PATH_PREFIX)) {
     if (trimmed.length > MAX_LENGTHS.url) return false;
@@ -431,6 +441,9 @@ export function validateCollection(entries, { instance = DEFAULT_INSTANCE } = {}
           `profiles/${entry.slug}.json and its entry in profiles/index.json, and keep the profile in a ` +
           'private instance instead (see docs/VISIBILITY.md).',
       );
+    }
+    if (isUploadedImageSrc(entry.profile?.image?.src)) {
+      errors.push(`${entry.slug}: image.src: an uploaded photo exists only on the server it was uploaded to`);
     }
     if (seen.has(entry.slug)) {
       errors.push(`${entry.slug}: duplicate slug`);
