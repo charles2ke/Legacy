@@ -7,8 +7,10 @@ import supertest from 'supertest';
 import { renderKeepsakeParts } from '../assets/js/profile-view.js';
 import {
   baseProfile,
+  createModerator,
   createProfile,
   fixture,
+  login,
   mutate,
   signup,
 } from './support/app.js';
@@ -82,6 +84,36 @@ test('historical profile revisions protect media in both listing and deletion', 
   assert.equal(listed.body.media[0].inUse, true);
   await mutate(owner, 'delete', `/api/me/media/${id}`).expect(409);
 });
+
+for (const [change, sql] of [
+  ['demoted', "UPDATE users SET role = 'owner' WHERE email = 'moderator@example.test'"],
+  ['session revoked', "UPDATE users SET password_hash = 'revoked' WHERE email = 'moderator@example.test'"],
+]) {
+  test(`a pending photo is not returned when the moderator is ${change} before the read transaction`, async (t) => {
+    const { app, database, owner } = await ownerFixture(t);
+    const moderator = supertest.agent(app);
+    await createModerator(database);
+    await login(moderator, 'moderator@example.test').expect(200);
+    const { src } = (await upload(owner)).body;
+    const { id } = (await createProfile(owner, {
+      ...baseProfile(),
+      image: { src, alt: 'A portrait' },
+    }).expect(201)).body;
+    await mutate(owner, 'post', `/api/me/profiles/${id}/submit`, { consent: true }).expect(200);
+    await moderator.get(`/${src}`).expect(200);
+    const original = database.transaction;
+    database.transaction = (work) => original(async (transaction) => {
+      await transaction.run(sql);
+      return work(transaction);
+    });
+    try {
+      await moderator.get(`/${src}`).expect(404);
+    } finally {
+      database.transaction = original;
+    }
+    await owner.get(`/${src}`).expect(200);
+  });
+}
 
 class TestElement {
   constructor(tagName) {

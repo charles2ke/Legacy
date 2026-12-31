@@ -1125,7 +1125,7 @@ export async function createApp({ config, database, mailer, logger = console, au
     accountLimiter,
     pageLimiter,
     afterReply,
-    viewer: (req) => sessionUser(database, config.sessionSecret, req),
+    viewer: (req, transaction) => sessionUser(transaction, config.sessionSecret, req),
   };
   registerMedia(app, context);
   registerReports(app, context);

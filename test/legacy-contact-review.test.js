@@ -140,6 +140,43 @@ test('manual owner notice starts the waiting period and is recorded', async (t) 
   }).expect(409);
 });
 
+for (const action of ['retry-owner-notice', 'record-owner-notified']) {
+  test(`a moderator demoted after authentication cannot ${action}`, async (t) => {
+    const context = await handover(t);
+    context.mailer.sendLegacyContactNotice = async () => null;
+    const handoverRow = await askForHandover(context);
+    await context.settle();
+    const before = await context.database.get(
+      'SELECT status, attempts, manual_at, manual_note FROM legacy_contact_notices WHERE contact_id = ?',
+      [context.roleId],
+    );
+    assert.equal(before.status, 'failed');
+    const original = context.database.transaction;
+    context.database.transaction = (work) => original(async (transaction) => {
+      await transaction.run("UPDATE users SET role = 'owner' WHERE email = 'moderator@example.test'");
+      return work(transaction);
+    });
+    try {
+      await mutate(context.moderator, 'post', `/api/moderation/handovers/${context.roleId}/${action}`, {
+        requestedAt: handoverRow.requestedAt,
+        note: 'Called the owner directly.',
+      }).expect(403);
+    } finally {
+      context.database.transaction = original;
+    }
+    await context.settle();
+    const after = await context.database.get(
+      'SELECT status, attempts, manual_at, manual_note FROM legacy_contact_notices WHERE contact_id = ?',
+      [context.roleId],
+    );
+    assert.deepEqual(after, before);
+    const audit = await context.database.get(
+      "SELECT COUNT(*) AS total FROM audit_log WHERE action = 'legacy_contact.owner_notified_manually'",
+    );
+    assert.equal(audit.total, 0);
+  });
+}
+
 test('legacy contact profile actions reject a stale, reused profile number', async (t) => {
   const context = await handover(t);
   const { id: profileId } = (await createProfile(context.owner).expect(201)).body;

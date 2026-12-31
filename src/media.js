@@ -193,23 +193,27 @@ export function registerMedia(app, { database, config, requireUser, viewer, page
   // so unpublishing takes effect at once.
   app.get('/media/:id', pageLimiter, async (req, res, next) => {
     try {
-      const row = await database.get('SELECT id, owner_user_id, mime, data FROM media WHERE id = ?', [req.params.id]);
+      const row = await database.transaction(async (transaction) => {
+        const media = await transaction.get('SELECT id, owner_user_id, mime, data FROM media WHERE id = ?', [
+          req.params.id,
+        ]);
+        if (!media) return null;
+        const src = `${MEDIA_PATH_PREFIX}${media.id}`;
+        const shownBy = (column, condition) =>
+          transaction.get(
+            `SELECT 1 FROM profiles p JOIN profile_revisions r ON r.id = p.${column}
+              WHERE p.owner_user_id = ? AND ${IMAGE_SRC} = ? AND ${condition}`,
+            [media.owner_user_id, src],
+          );
+        if (await shownBy('approved_revision_id', '1 = 1')) return media;
+        const user = await viewer(req, transaction);
+        if (user?.id === media.owner_user_id) return media;
+        if (user?.role === 'moderator' && (await shownBy('draft_revision_id', `p.status = 'pending'`))) {
+          return media;
+        }
+        return null;
+      });
       if (!row) return jsonError(res, 404, 'Photo not found');
-      const src = `${MEDIA_PATH_PREFIX}${row.id}`;
-      const shownBy = (column, condition) =>
-        database.get(
-          `SELECT 1 FROM profiles p JOIN profile_revisions r ON r.id = p.${column}
-            WHERE p.owner_user_id = ? AND ${IMAGE_SRC} = ? AND ${condition}`,
-          [row.owner_user_id, src],
-        );
-      let allowed = Boolean(await shownBy('approved_revision_id', '1 = 1'));
-      if (!allowed) {
-        const user = await viewer(req);
-        allowed =
-          user?.id === row.owner_user_id ||
-          (user?.role === 'moderator' && Boolean(await shownBy('draft_revision_id', `p.status = 'pending'`)));
-      }
-      if (!allowed) return jsonError(res, 404, 'Photo not found');
       res.set({
         'Content-Type': row.mime,
         'Content-Disposition': 'inline',

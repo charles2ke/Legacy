@@ -466,6 +466,8 @@ export function registerLegacyContacts(app, context) {
       const { requestedAt } = req.body ?? {};
       const outcome = await database.transaction(async (transaction) => {
         if (!(await stillSignedIn(transaction, req, config.sessionSecret))) return signedOut;
+        const current = await transaction.get('SELECT role FROM users WHERE id = ?', [req.user.id]);
+        if (current?.role !== 'moderator') return { status: 403, error: 'Moderator access required' };
         const row = await transaction.get(
           `SELECT l.*, n.status AS notice_status, n.last_attempt_at FROM legacy_contacts l
              LEFT JOIN legacy_contact_notices n ON n.contact_id = l.id WHERE l.id = ?`,
@@ -509,6 +511,8 @@ export function registerLegacyContacts(app, context) {
       }
       const outcome = await database.transaction(async (transaction) => {
         if (!(await stillSignedIn(transaction, req, config.sessionSecret))) return signedOut;
+        const current = await transaction.get('SELECT role FROM users WHERE id = ?', [req.user.id]);
+        if (current?.role !== 'moderator') return { status: 403, error: 'Moderator access required' };
         const row = await transaction.get(
           `SELECT l.*, n.status AS notice_status FROM legacy_contacts l
              LEFT JOIN legacy_contact_notices n ON n.contact_id = l.id WHERE l.id = ?`,
