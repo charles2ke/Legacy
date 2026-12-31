@@ -285,7 +285,9 @@ test('one-time codes match the RFC 6238 test vectors and cannot be replayed', ()
 });
 
 test('two-step sign-in asks for a code, accepts each once, and is turned off only with both', async (t) => {
-  const { app, owner, database } = await people(t);
+  const context = await people(t, { recoveryConfigured: true });
+  const { app, owner, database } = context;
+  await verify(context, owner, 'owner@example.test');
   const signIn = (body) =>
     mutate(supertest.agent(app), 'post', '/api/auth/login', { email: 'owner@example.test', password, ...body });
   // Fixed once, so the test does not depend on when the thirty seconds roll over.

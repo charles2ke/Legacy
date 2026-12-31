@@ -349,16 +349,26 @@ export function registerLegacyContacts(app, context) {
     moderatorOnly,
     route(async (req, res) => {
       const { page, limit, offset } = pagination(req.query, { defaultLimit: 20, maxLimit: 50 });
-      const { total } = await database.get(`SELECT COUNT(*) AS total FROM legacy_contacts WHERE status = 'requested'`);
-      const rows = await database.all(
-        `SELECT l.*, o.email AS owner_email, n.status AS notice_status, n.attempts AS notice_attempts,
-                n.last_attempt_at AS notice_last_attempt_at, n.sent_at AS notice_sent_at,
-                n.manual_at AS manual_notice_at
-           FROM legacy_contacts l JOIN users o ON o.id = l.owner_user_id
-           LEFT JOIN legacy_contact_notices n ON n.contact_id = l.id
-          WHERE l.status = 'requested' ORDER BY l.requested_at, l.id LIMIT ? OFFSET ?`,
-        [limit, offset],
-      );
+      const outcome = await database.transaction(async (transaction) => {
+        if (!(await stillSignedIn(transaction, req, config.sessionSecret))) return signedOut;
+        const { role } = await transaction.get('SELECT role FROM users WHERE id = ?', [req.user.id]);
+        if (role !== 'moderator') return { status: 403, error: 'Moderator access required' };
+        const { total } = await transaction.get(
+          `SELECT COUNT(*) AS total FROM legacy_contacts WHERE status = 'requested'`,
+        );
+        const rows = await transaction.all(
+          `SELECT l.*, o.email AS owner_email, n.status AS notice_status, n.attempts AS notice_attempts,
+                  n.last_attempt_at AS notice_last_attempt_at, n.sent_at AS notice_sent_at,
+                  n.manual_at AS manual_notice_at
+             FROM legacy_contacts l JOIN users o ON o.id = l.owner_user_id
+             LEFT JOIN legacy_contact_notices n ON n.contact_id = l.id
+            WHERE l.status = 'requested' ORDER BY l.requested_at, l.id LIMIT ? OFFSET ?`,
+          [limit, offset],
+        );
+        return { total, rows };
+      });
+      if (outcome.error) return refuse(res, outcome);
+      const { total, rows } = outcome;
       res.json({
         handovers: rows.map((row) => ({
           id: row.id,
