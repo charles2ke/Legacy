@@ -23,8 +23,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
-      - name: Audit runtime dependencies
-        run: npm audit --omit=dev
+      - name: Audit dependencies
+        run: npm audit
       - name: Validate production build
         run: npm run build
       - name: Run tests

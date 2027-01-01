@@ -89,6 +89,36 @@ async function createModerator(database, email = 'moderator@example.test') {
   ]);
 }
 
+test('health endpoint reports database readiness without exposing errors', async (t) => {
+  const { app, database, errors } = await fixture(t);
+  await supertest(app).get('/healthz').expect(200, { status: 'ok' });
+  assert.deepEqual(errors, []);
+
+  const originalGet = database.get;
+  const failure = new Error('database connection details');
+  database.get = async () => {
+    throw failure;
+  };
+  try {
+    const response = await supertest(app).get('/healthz').expect(503, { status: 'unavailable' });
+    assert.doesNotMatch(JSON.stringify(response.body), /database connection details/);
+    assert.deepEqual(errors, [['Database readiness check failed', failure]]);
+  } finally {
+    database.get = originalGet;
+  }
+});
+
+test('health endpoint reports unavailable when the users table cannot be read', async (t) => {
+  const { app, database, errors } = await fixture(t);
+  await supertest(app).get('/healthz').expect(200, { status: 'ok' });
+
+  await database.exec('DROP TABLE users');
+  await supertest(app).get('/healthz').expect(503, { status: 'unavailable' });
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0][0], 'Database readiness check failed');
+  assert.match(errors[0][1].message, /no such table: users/);
+});
+
 function login(agent, email) {
   return mutate(agent, 'post', '/api/auth/login', { email, password });
 }

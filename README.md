@@ -112,7 +112,7 @@ npm run build         # validation and production source checks
 npm run test:e2e      # browser lifecycle test (requires its documented env)
 npm run build:pages   # build the read-only GitHub Pages copy into _site/
 npm run test:e2e:pages # browser check of that copy, served under /legacy/
-npm audit --omit=dev  # check runtime dependencies
+npm audit             # check runtime and development dependencies
 ```
 
 ## Validation status
@@ -148,6 +148,43 @@ On 2026-11-29 this version was checked locally on Node.js 26.13.0 and Node.js
 These results do not verify delivery through a real email provider, production
 TLS, persistent hosting, backups, monitoring or a real private removal contact.
 Those remain unconfigured deployment responsibilities.
+
+On 2026-12-27 this checkout was also verified on Node.js 24.22.1 with the latest
+pinned dependencies:
+
+- `npm audit` and `npm audit --omit=dev`: 0 known vulnerabilities.
+- `npm run build`: passed.
+- `npm test`: 122 passed, 0 failed or skipped.
+- `npm run test:e2e` and `npm run test:e2e:pages`: both passed in Chromium.
+
+## Production readiness checklist
+
+- **Dependencies:** Direct dependencies are exactly pinned and `package-lock.json`
+  supports reproducible installs. Dependabot checks npm packages and GitHub
+  Actions weekly; CI runs a full `npm audit`.
+- **CI and tests:** Pull requests run the build, unit tests and Chromium checks.
+  There is no separate linter or coverage tool configured; source syntax checks,
+  backend tests and browser lifecycle tests are used instead.
+- **Secrets and security:** Runtime secrets are supplied through environment
+  variables, not committed configuration. CI uses no pull-request secrets.
+  Authentication, authorization, input validation, and dependency/code scanning
+  are covered by application safeguards and CI; verify repository security
+  alerts in GitHub since alert visibility depends on repository permissions.
+- **Observability:** `/healthz` checks database readiness without disclosing
+  internal errors. Structured log aggregation, metrics and error tracking are
+  **N/A in this repository** because no hosting or monitoring provider is
+  selected; configure them in the chosen deployment environment.
+- **Environments and docs:** `.env.example`, this README, `CONTRIBUTING.md`,
+  `SECURITY.md`, and `docs/DEPLOYMENT.md` document local and production setup.
+  Separate staging infrastructure is **N/A** until a hosting provider and
+  environment strategy are chosen.
+- **Release process:** Locked installs are reproducible, but automated releases,
+  changelog generation and published packages are **N/A** while this private
+  application has no configured release target.
+- **Reliability:** The app has graceful shutdown, rate limits and bounded email
+  sends. Automatic email retries are **N/A** without a durable queue; retrying
+  notifications can send duplicates. Load testing is **N/A** until a production
+  host and representative workload are defined.
 
 ## Configuration
 

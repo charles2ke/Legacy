@@ -37,6 +37,8 @@ next deployment, but earlier copies, forks and Git history may persist.
 ## Production requirements
 
 - Node.js 24 or later
+- `GET /healthz` for a readiness probe; it returns `200` when the users table
+  can be read and a generic `503` otherwise
 - an HTTPS reverse proxy or platform ingress
 - a persistent, access-controlled volume for `DATABASE_PATH`
 - durable encrypted database backups
@@ -79,7 +81,7 @@ controls before claiming recovery or decision email works.
 
 ## CI and external blockers
 
-CI installs locked dependencies, audits runtime packages, validates JSON,
+CI installs locked dependencies, audits all packages, validates JSON,
 checks production source and runs tests with read-only repository permission.
 It also builds the GitHub Pages copy and checks it in Chromium. It uses no
 pull-request secrets and does not deploy. Actual hosting, TLS,
